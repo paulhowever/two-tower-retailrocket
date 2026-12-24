@@ -59,13 +59,11 @@ class GRUEncoder(nn.Module):
         self.output_dim = hidden
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        lengths = mask.sum(dim=1).clamp(min=1)
-        packed = nn.utils.rnn.pack_padded_sequence(
-            x, lengths.cpu(), batch_first=True, enforce_sorted=False
-        )
-        out, _ = self.gru(packed)
-        out, _ = nn.utils.rnn.pad_packed_sequence(out, batch_first=True)
-        last_idx = (lengths - 1).view(-1, 1, 1).expand(-1, 1, out.size(-1))
+        # Padding is on the right, so it cannot influence the state at the last real position.
+        # Packing would give the same output but a new tensor shape at every step, which makes the
+        # MPS backend compile and keep a new graph each time.
+        out, _ = self.gru(x)
+        last_idx = (mask.sum(dim=1).clamp(min=1) - 1).view(-1, 1, 1).expand(-1, 1, out.size(-1))
         return out.gather(1, last_idx).squeeze(1)
 
 
