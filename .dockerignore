@@ -16,3 +16,5 @@ notebooks
 .ipynb_checkpoints
 .DS_Store
 htmlcov
+logs
+mlflow.db

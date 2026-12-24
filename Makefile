@@ -63,7 +63,7 @@ format: ## Auto-format the codebase
 	$(RUN) ruff format .
 
 docker-build: ## Build the CPU serving image
-	docker build -f docker/Dockerfile -t twotower:latest .
+	docker build -f docker/Dockerfile -t two-tower-retailrocket:latest .
 
 clean: ## Remove caches and generated artifacts (keeps raw data)
 	rm -rf .pytest_cache .ruff_cache .mypy_cache htmlcov .coverage coverage.xml

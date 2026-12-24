@@ -1,26 +1,22 @@
-# Multi-stage build for the FastAPI retrieval service (CPU).
-FROM python:3.11-slim AS base
+# FastAPI retrieval service (CPU). Build from the repository root: make docker-build
+FROM python:3.12-slim
 
-ENV PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    KMP_DUPLICATE_LIB_OK=TRUE
+ENV PYTHONUNBUFFERED=1 PATH=/app/.venv/bin:$PATH
 
 WORKDIR /app
+RUN pip install --no-cache-dir uv && useradd --create-home appuser
 
-# Install dependencies first for better layer caching.
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
-RUN pip install --upgrade pip && pip install "."
+RUN uv sync --locked --no-cache --no-editable
 
-# Non-root user.
-RUN useradd --create-home appuser && chown -R appuser /app
 USER appuser
 
-# The serving bundle is expected under /app/artifacts/serving (mount it or bake it in).
+# Mount the directory written by scripts/export_serving.py here.
 ENV TWOTOWER_BUNDLE=/app/artifacts/serving
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
 
 CMD ["uvicorn", "twotower.serving.app:app", "--host", "0.0.0.0", "--port", "8000"]
