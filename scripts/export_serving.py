@@ -1,25 +1,23 @@
-"""Export a self-contained serving bundle (weights + config + vocab + FAISS index)."""
+"""Export a serving bundle (weights, config, vocabulary, FAISS index) of the first seed."""
 
 from pathlib import Path
 
 import hydra
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 from twotower.data.splits import UnifiedSplits
-from twotower.index.build import build_item_index
-from twotower.pipeline import _processed_dir, load_trained_model
+from twotower.pipeline import fold_dir, load_index, load_trained_model, model_dir
 from twotower.serving.export import export_bundle
-from twotower.training.seed import resolve_device
 
 
 @hydra.main(version_base=None, config_path="../configs", config_name="config")
 def main(cfg: DictConfig) -> None:
-    device = resolve_device(cfg.device)
-    splits = UnifiedSplits.load(_processed_dir(cfg))
-    model = load_trained_model(cfg, splits, device)
-    index, _ = build_item_index(model, splits.vocab, factory=cfg.index.factory, device=device)
+    seed = cfg.final_seeds[0]
+    splits = UnifiedSplits.load(fold_dir(cfg, "final"))
+    model = load_trained_model(cfg, splits, seed, "cpu")
+    model_cfg = OmegaConf.load(model_dir(cfg, seed) / "model_cfg.yaml")
     out = Path(cfg.paths.artifacts_dir) / "serving"
-    export_bundle(model, cfg.model, splits.vocab, index, out, temperature=cfg.loss.temperature)
+    export_bundle(model, model_cfg, splits.vocab, load_index(cfg, seed), out)
     print(f"[export] serving bundle -> {out}")
 
 

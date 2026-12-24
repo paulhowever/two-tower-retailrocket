@@ -19,16 +19,13 @@ def export_bundle(
     vocab: Vocab,
     index: FaissIndex,
     out_dir: str | Path,
-    temperature: float,
 ) -> Path:
     """Write everything the serving app needs to reconstruct the query path."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), out_dir / "model_state.pt")
     cfg_dict = OmegaConf.to_container(model_cfg, resolve=True)
-    (out_dir / "model_cfg.json").write_text(
-        json.dumps({"model": cfg_dict, "temperature": temperature})
-    )
+    (out_dir / "model_cfg.json").write_text(json.dumps(cfg_dict))
     vocab.save(out_dir / "vocab")
     index.save(out_dir / "item.index")
     return out_dir

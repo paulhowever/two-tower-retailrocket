@@ -37,3 +37,11 @@ def test_ivf_high_recall_vs_exact():
     _, ivf_items = ivf.search(queries, k=10)
     overlap = [len(set(a) & set(b)) / 10 for a, b in zip(exact_items, ivf_items, strict=True)]
     assert np.mean(overlap) >= 0.8
+
+
+def test_missing_rows_become_pad():
+    # one probed cell holds fewer than k items: faiss pads with row -1
+    emb, item_ids, queries = _data(n=200)
+    ivf = FaissIndex.build(emb, item_ids, factory="IVF32,Flat", nprobe=1)
+    scores, items = ivf.search(queries, k=100)
+    assert (items[scores < -1] == 0).all() and (items == 0).any()

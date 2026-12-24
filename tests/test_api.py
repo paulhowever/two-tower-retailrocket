@@ -23,12 +23,10 @@ def client(mini_splits, tmp_path, monkeypatch):
             "max_len": 20,
         }
     )
-    model = TwoTowerModel(
-        model_cfg, mini_splits.vocab.n_items, mini_splits.vocab.n_categories, 0.07
-    )
-    index, _ = build_item_index(model, mini_splits.vocab, factory="Flat")
+    model = TwoTowerModel(model_cfg, mini_splits.vocab)
+    index = build_item_index(model)
     bundle = tmp_path / "serving"
-    export_bundle(model, model_cfg, mini_splits.vocab, index, bundle, temperature=0.07)
+    export_bundle(model, model_cfg, mini_splits.vocab, index, bundle)
     monkeypatch.setenv("TWOTOWER_BUNDLE", str(bundle))
 
     from twotower.serving.app import app

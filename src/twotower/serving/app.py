@@ -2,7 +2,7 @@
 
 Load the serving bundle once at startup (its directory is taken from the ``TWOTOWER_BUNDLE``
 env var, default ``artifacts/serving``). Only the query tower runs online; the item tower is
-precomputed into the FAISS index — this is the whole point of the two-tower design.
+precomputed into the FAISS index.
 """
 
 from __future__ import annotations

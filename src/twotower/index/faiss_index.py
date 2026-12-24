@@ -13,9 +13,11 @@ from pathlib import Path
 import faiss
 import numpy as np
 
+from twotower.data.vocab import PAD_IDX
+
 # On macOS, faiss and torch each vendor libomp; letting faiss spin up its own OpenMP pool
 # alongside torch's segfaults the process. Capping faiss to a single OpenMP thread avoids the
-# clash with negligible cost at portfolio catalog sizes. Override with FAISS_NUM_THREADS.
+# clash. Override with FAISS_NUM_THREADS.
 faiss.omp_set_num_threads(max(int(os.environ.get("FAISS_NUM_THREADS", "1")), 1))
 
 
@@ -28,7 +30,12 @@ class FaissIndex:
 
     @classmethod
     def build(
-        cls, embeddings: np.ndarray, item_ids: np.ndarray, factory: str = "Flat", nprobe: int = 32
+        cls,
+        embeddings: np.ndarray,
+        item_ids: np.ndarray,
+        factory: str = "Flat",
+        nprobe: int | None = None,
+        ef_search: int | None = None,
     ) -> FaissIndex:
         """Build an index from item embeddings (rows aligned with ``item_ids``)."""
         emb = np.ascontiguousarray(embeddings.astype(np.float32))
@@ -38,8 +45,10 @@ class FaissIndex:
         if not index.is_trained:
             index.train(emb)
         index.add(emb)
-        if hasattr(index, "nprobe"):
-            index.nprobe = nprobe
+        if nprobe is not None:
+            faiss.extract_index_ivf(index).nprobe = nprobe
+        if ef_search is not None:
+            faiss.downcast_index(index).hnsw.efSearch = ef_search
         return cls(index, item_ids.astype(np.int64))
 
     def search(self, queries: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
@@ -47,7 +56,8 @@ class FaissIndex:
         q = np.ascontiguousarray(queries.astype(np.float32))
         faiss.normalize_L2(q)
         scores, rows = self.index.search(q, k)
-        items = self.item_ids[rows]
+        # an approximate index returns row -1 when it finds fewer than k items
+        items = np.where(rows >= 0, self.item_ids[rows], PAD_IDX)
         return scores, items
 
     def save(self, path: str | Path) -> None:
