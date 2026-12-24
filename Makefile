@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 RUN := uv run --no-sync
 
-.PHONY: help setup data baselines train index eval error-analysis serve test lint format smoke docker-build clean
+.PHONY: help setup data baselines tune train index eval docs error-analysis serve test lint format smoke docker-build clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -12,20 +12,27 @@ setup: ## Install package (editable) + dev deps + pre-commit hooks
 	uv sync --extra dev --extra data
 	$(RUN) pre-commit install
 
-data: ## Download RetailRocket + sessionize + build unified temporal splits
+data: ## Download RetailRocket, cut sessions, build the tuning and final folds
 	$(RUN) python scripts/prepare_data.py
 
-baselines: ## Fit popularity + co-visitation baselines and cache predictions
+baselines: ## Choose the parameters of popularity, co-visitation and ALS on the tuning fold
 	$(RUN) python scripts/run_baselines.py
 
-train: ## Train the two-tower model (Hydra; override with model=... training=...)
+tune: ## Choose the two-tower configuration on the tuning fold
+	$(RUN) python scripts/tune.py
+
+train: tune ## Tune, then refit the chosen two-tower configuration on train + val (3 seeds)
 	$(RUN) python scripts/train.py
 
-index: ## Build the FAISS retrieval index from the trained item tower
+index: ## Build a FAISS index from each trained item tower
 	$(RUN) python scripts/build_index.py
 
-eval: ## Run the unified evaluation protocol over all models -> comparison table
+eval: ## Score every model once on the test period, write the report tables, refresh the docs
 	$(RUN) python scripts/evaluate.py
+	$(RUN) python scripts/render_docs.py
+
+docs: ## Rewrite the generated blocks of README.md and docs/results.md from the report tables
+	$(RUN) python scripts/render_docs.py
 
 error-analysis: ## Execute the error-analysis notebook (cold start / skew / diversity)
 	$(RUN) papermill notebooks/02_error_analysis.ipynb artifacts/reports/02_error_analysis.out.ipynb
@@ -34,12 +41,14 @@ serve: ## Export the query tower and launch the FastAPI retrieval service
 	$(RUN) python scripts/export_serving.py
 	$(RUN) uvicorn twotower.serving.app:app --host 127.0.0.1 --port 8000
 
-smoke: ## End-to-end pipeline on tiny synthetic data (no Kaggle needed) — used by CI
-	$(RUN) python scripts/prepare_data.py data=synthetic device=cpu
-	$(RUN) python scripts/run_baselines.py data=synthetic device=cpu
-	$(RUN) python scripts/train.py data=synthetic training=cpu_smoke device=cpu
-	$(RUN) python scripts/build_index.py data=synthetic device=cpu
-	$(RUN) python scripts/evaluate.py data=synthetic device=cpu
+SMOKE := data=synthetic tuning=smoke training=cpu_smoke device=cpu mlflow.enabled=false
+smoke: ## Every stage on a small synthetic set (no Kaggle account needed), used by CI
+	$(RUN) python scripts/prepare_data.py $(SMOKE)
+	$(RUN) python scripts/run_baselines.py $(SMOKE)
+	$(RUN) python scripts/tune.py $(SMOKE)
+	$(RUN) python scripts/train.py $(SMOKE)
+	$(RUN) python scripts/build_index.py $(SMOKE)
+	$(RUN) python scripts/evaluate.py $(SMOKE)
 
 test: ## Run the test suite with coverage
 	$(RUN) pytest

@@ -1,0 +1,27 @@
+# What is tried on the tuning fold (fit on train, scored on val). Nothing here sees the test period.
+baselines: # full grid per baseline
+  popularity:
+    window_days: [null, 30, 7, 3, 1]
+  covisitation:
+    context_window: [1, 3, 10, 50]
+    popularity_exponent: [0.0, 0.25, 0.5]
+  als:
+    factors: [64, 128, 256]
+    regularization: [0.01, 0.1]
+    alpha: [1.0, 10.0]
+
+# Stage 1: every entry is trained. Stage 2: every entry changes the stage-1 winner.
+two_tower:
+  defaults: { encoder: mean, logq_correction: true, mns_ratio: 1.0, temperature: 0.07, lr: 0.001 }
+  stage1:
+    - { encoder: mean, logq_correction: false, mns_ratio: 0.0 }
+    - { encoder: mean }
+    - { encoder: attention }
+    - { encoder: gru }
+    - { encoder: sasrec }
+  stage2:
+    - { logq_correction: false }
+    - { mns_ratio: 0.0 }
+    - { temperature: 0.05 }
+    - { temperature: 0.1 }
+    - { lr: 0.003 }

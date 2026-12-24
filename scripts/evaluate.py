@@ -1,4 +1,4 @@
-"""Run the unified evaluation protocol over all models and write the comparison table."""
+"""Score every model once on the test period and write the report tables."""
 
 import hydra
 from omegaconf import DictConfig

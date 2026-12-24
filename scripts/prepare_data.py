@@ -1,4 +1,4 @@
-"""Download/generate data, sessionize, and build the unified temporal splits."""
+"""Download or generate events, cut sessions, build the tuning and final folds."""
 
 import hydra
 from omegaconf import DictConfig

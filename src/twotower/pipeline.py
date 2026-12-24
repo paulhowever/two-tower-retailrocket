@@ -1,65 +1,77 @@
-"""End-to-end pipeline orchestration tying the modules together.
+"""The stages of the project. Scripts are thin wrappers over these functions.
 
-Each function takes the composed Hydra config and runs one stage. Scripts
-are thin wrappers over these; keeping the logic here makes it importable and testable.
+prepare -> tune_baselines -> tune_two_tower -> train_final -> build_indexes -> evaluate
+
+Only ``evaluate`` reads the held-out sessions of the ``final`` fold (the test period).
 """
 
 from __future__ import annotations
 
+import hashlib
+import itertools
 import json
+import time
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 from omegaconf import OmegaConf
 
-from twotower.baselines import CoVisitationBaseline, PopularityBaseline
+from twotower.baselines import BASELINES
 from twotower.data.download import ensure_retailrocket, load_events, load_item_categories
 from twotower.data.sessionize import sessionize
-from twotower.data.splits import UnifiedSplits, build_unified_splits
+from twotower.data.splits import UnifiedSplits, build_folds
 from twotower.data.synthetic import generate_events
-from twotower.eval.protocol import EvaluationProtocol, RetrievalOutput
-from twotower.eval.report import per_slice_frame, save_comparison
+from twotower.eval.protocol import EvaluationProtocol
+from twotower.eval.report import comparison_tables, slice_table, write_table
+from twotower.eval.slicing import build_slices
 from twotower.index.build import build_item_index
 from twotower.index.faiss_index import FaissIndex
 from twotower.index.retrieve import retrieve
 from twotower.models.two_tower import TwoTowerModel
 from twotower.training.loop import train_two_tower
+from twotower.training.mlflow_utils import log_run
 from twotower.training.seed import resolve_device, seed_everything
 
-
-def _processed_dir(cfg) -> Path:
-    return Path(cfg.paths.processed_dir) / cfg.data.name
+MODEL_CONFIGS = Path(__file__).resolve().parents[2] / "configs" / "model"
 
 
-def _model_dir(cfg) -> Path:
-    return Path(cfg.paths.artifacts_dir) / "model" / cfg.data.name
+def fold_dir(cfg, fold: str) -> Path:
+    return Path(cfg.paths.processed_dir) / cfg.data.name / fold
 
 
-def _index_path(cfg) -> Path:
-    return Path(cfg.paths.artifacts_dir) / "index" / cfg.data.name / "item.index"
+def model_dir(cfg, seed: int) -> Path:
+    return Path(cfg.paths.artifacts_dir) / "model" / cfg.data.name / f"seed_{seed}"
 
 
-def _reports_dir(cfg) -> Path:
+def reports_dir(cfg) -> Path:
     return Path(cfg.paths.reports_dir) / cfg.data.name
+
+
+def _selected_path(cfg, family: str) -> Path:
+    return Path(cfg.paths.artifacts_dir) / "selected" / cfg.data.name / f"{family}.json"
+
+
+def _save_selected(cfg, family: str, params: dict) -> None:
+    path = _selected_path(cfg, family)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(params, indent=2) + "\n")
+
+
+def load_selected(cfg, family: str) -> dict:
+    return json.loads(_selected_path(cfg, family).read_text())
 
 
 # --------------------------------------------------------------------------- data
 
 
-def prepare(cfg) -> UnifiedSplits:
+def prepare(cfg) -> dict[str, UnifiedSplits]:
     seed_everything(cfg.seed)
     if cfg.data.source == "synthetic":
-        events, categories = generate_events(
-            n_items=cfg.data.n_items,
-            n_categories=cfg.data.n_categories,
-            n_users=cfg.data.n_users,
-            avg_sessions_per_user=cfg.data.avg_sessions_per_user,
-            zipf_alpha=cfg.data.zipf_alpha,
-            category_stickiness=cfg.data.category_stickiness,
-            horizon_days=cfg.data.horizon_days,
-            seed=cfg.seed,
-        )
+        keys = ("n_items", "n_categories", "n_users", "avg_sessions_per_user", "zipf_alpha")
+        keys += ("category_stickiness", "horizon_days")
+        events, categories = generate_events(**{k: cfg.data[k] for k in keys}, seed=cfg.seed)
     else:
         ensure_retailrocket(cfg.paths.raw_dir, cfg.data.kaggle_dataset)
         events = load_events(cfg.paths.raw_dir)
@@ -71,130 +83,203 @@ def prepare(cfg) -> UnifiedSplits:
         min_session_len=cfg.data.min_session_len,
         max_session_len=cfg.data.max_session_len,
     )
-    splits = build_unified_splits(
+    folds = build_folds(
         sessions,
         categories,
         val_fraction=cfg.data.val_fraction,
         test_fraction=cfg.data.test_fraction,
         min_item_freq=cfg.data.min_item_freq,
-        min_session_len=cfg.data.min_session_len,
-        top_n_items=cfg.data.get("top_n_items"),
+        top_n_items=cfg.data.top_n_items,
     )
-    splits.save(_processed_dir(cfg))
-    print(
-        f"[prepare] items={splits.vocab.n_items - 1} categories={splits.vocab.n_categories - 1} "
-        f"train={len(splits.train)} val={len(splits.val)} test={len(splits.test)}"
-    )
-    return splits
-
-
-# --------------------------------------------------------------------------- baselines
-
-
-def baseline_outputs(cfg, splits: UnifiedSplits, k: int) -> list[RetrievalOutput]:
-    pop = PopularityBaseline(splits).recommend(splits.test, k)
-    covis = CoVisitationBaseline(splits).recommend(splits.test, k)
-    return [pop, covis]
-
-
-def run_baselines(cfg) -> None:
-    splits = UnifiedSplits.load(_processed_dir(cfg))
-    k = max(cfg.eval.k_values)
-    outputs = baseline_outputs(cfg, splits, k)
-    protocol = EvaluationProtocol(splits, cfg.eval)
-    table = protocol.compare(outputs)
+    ends_on_seen = np.mean([seq[-1] in seq[:-1] for seq in sessions["item_seq"]])
+    rows = {
+        "events": len(events),
+        "visitors": events["user_id"].nunique(),
+        "items": events["item_id"].nunique(),
+        "sessions with 2+ events": len(sessions),
+        "share of them ending on an item already seen": round(float(ends_on_seen), 3),
+    }
+    for name, splits in folds.items():
+        splits.save(fold_dir(cfg, name))
+        rows |= {
+            f"{name}: fit sessions": len(splits.train),
+            f"{name}: fit period ends": _date(splits.train["last_ts"].max()),
+            f"{name}: catalogue items": splits.vocab.n_items - 1,
+            f"{name}: held-out sessions before the catalogue filter": splits.n_raw_holdout,
+            f"{name}: held-out sessions": len(splits.holdout),
+            f"{name}: held-out visitors": splits.holdout["user_id"].nunique(),
+            f"{name}: held-out period ends": _date(splits.holdout["last_ts"].max()),
+        }
+    table = pd.DataFrame({"value": rows}).rename_axis("quantity")
+    write_table(table, reports_dir(cfg) / "data_summary.csv")
     print(table.to_string())
+    return folds
 
 
-# --------------------------------------------------------------------------- train
+def _date(ms: int) -> str:
+    return str(pd.to_datetime(ms, unit="ms").date())
 
 
-def train(cfg) -> TwoTowerModel:
-    seed_everything(cfg.seed)
+# --------------------------------------------------------------------------- choices on fold "tune"
+
+
+def _record_choices(cfg, family: str, rows: list[dict]) -> int:
+    """Write everything that was tried; return the position of the best row by primary recall."""
+    table = pd.DataFrame(rows)
+    best = int(table[f"recall@{cfg.eval.primary_k_recall}"].idxmax())
+    table["selected"] = table.index == best
+    write_table(table.set_index(table.columns[0]), reports_dir(cfg) / f"tuning_{family}.csv")
+    return best
+
+
+def tune_baselines(cfg) -> None:
+    splits = UnifiedSplits.load(fold_dir(cfg, "tune"))
+    protocol = EvaluationProtocol(splits, cfg.eval)
+    for name, grid in cfg.tuning.baselines.items():
+        tried = [
+            dict(zip(grid, values, strict=True)) for values in itertools.product(*grid.values())
+        ]
+        rows = []
+        for params in tried:
+            started = time.perf_counter()
+            model = BASELINES[name]().fit(splits, **params)
+            scores = protocol.primary(model.recommend(protocol.eval_set.contexts, protocol.k_max))
+            rows.append({**params, **scores})
+            seconds = time.perf_counter() - started
+            print(f"[tune] {name} {params} {scores} {seconds:.0f}s", flush=True)
+            log_run(cfg, f"tune-{name}", params, scores)
+        _save_selected(cfg, name, tried[_record_choices(cfg, name, rows)])
+
+
+def _two_tower_configs(cfg, choice: dict):
+    """Model, training and loss configs for one entry of the tuning list."""
+    model_cfg = OmegaConf.load(MODEL_CONFIGS / f"{choice['encoder']}.yaml")
+    training_cfg = OmegaConf.merge(cfg.training, {"lr": choice["lr"]})
+    keys = ("temperature", "logq_correction", "mns_ratio")
+    return model_cfg, training_cfg, OmegaConf.create({k: choice[k] for k in keys})
+
+
+def tune_two_tower(cfg) -> None:
     device = resolve_device(cfg.device)
-    splits = UnifiedSplits.load(_processed_dir(cfg))
-    model, history = train_two_tower(
-        splits,
-        cfg.model,
-        cfg.training,
-        cfg.loss,
-        cfg.eval,
-        device=device,
-        logger=lambda e, m: print(f"[epoch {e}] " + " ".join(f"{k}={v:.4f}" for k, v in m.items())),
-    )
-    out = _model_dir(cfg)
-    out.mkdir(parents=True, exist_ok=True)
-    torch.save(model.state_dict(), out / "model_state.pt")
-    OmegaConf.save(cfg.model, out / "model_cfg.yaml")
-    (out / "meta.json").write_text(json.dumps({"temperature": cfg.loss.temperature}))
-    best = max(history.val_recall, default=0)
-    print(f"[train] best val recall@{cfg.eval.primary_k_recall}={best:.4f}")
-    return model
+    splits = UnifiedSplits.load(fold_dir(cfg, "tune"))
+    protocol = EvaluationProtocol(splits, cfg.eval)
+    recall = f"recall@{cfg.eval.primary_k_recall}"
+    grid = OmegaConf.to_container(cfg.tuning.two_tower)
+    rows: list[dict] = []
+
+    def validate(model):
+        contexts = protocol.eval_set.contexts
+        lists = retrieve(model, contexts, build_item_index(model), protocol.k_max, device)
+        return protocol.primary(lists)
+
+    def run(stage: int, choice: dict) -> None:
+        print(f"[tune] two_tower stage {stage} {choice}", flush=True)
+        started = time.perf_counter()
+        _, history = train_two_tower(
+            splits,
+            *_two_tower_configs(cfg, choice),
+            seed=cfg.seed,
+            device=device,
+            validate=validate,
+        )
+        best = max(history, key=lambda record: record[recall])
+        scores = {k: v for k, v in best.items() if k not in ("epoch", "train_loss")}
+        rows.append({"stage": stage, **choice, "best_epoch": best["epoch"], **scores})
+        print(f"[tune] {scores} {time.perf_counter() - started:.0f}s", flush=True)
+        log_run(cfg, "tune-two_tower", choice, scores)
+        _record_choices(cfg, "two_tower", rows)
+
+    for change in grid["stage1"]:
+        run(1, {**grid["defaults"], **change})
+    stage1_best = max(rows, key=lambda row: row[recall])
+    for change in grid["stage2"]:
+        run(2, {**{key: stage1_best[key] for key in grid["defaults"]}, **change})
+
+    best = rows[_record_choices(cfg, "two_tower", rows)]
+    _save_selected(cfg, "two_tower", {key: best[key] for key in (*grid["defaults"], "best_epoch")})
 
 
-def load_trained_model(cfg, splits: UnifiedSplits, device: str) -> TwoTowerModel:
-    out = _model_dir(cfg)
-    model_cfg = OmegaConf.load(out / "model_cfg.yaml")
-    temperature = json.loads((out / "meta.json").read_text())["temperature"]
-    model = TwoTowerModel(model_cfg, splits.vocab.n_items, splits.vocab.n_categories, temperature)
+# --------------------------------------------------------------------------- refit on fold "final"
+
+
+def train_final(cfg) -> None:
+    """Refit the selected two-tower configuration on train + val, once per seed."""
+    device = resolve_device(cfg.device)
+    splits = UnifiedSplits.load(fold_dir(cfg, "final"))
+    choice = load_selected(cfg, "two_tower")
+    configs = _two_tower_configs(cfg, choice)
+    for seed in cfg.final_seeds:
+        print(f"[train] seed {seed} {choice}", flush=True)
+        model, _ = train_two_tower(
+            splits, *configs, seed=seed, device=device, stop_after=choice["best_epoch"]
+        )
+        out = model_dir(cfg, seed)
+        out.mkdir(parents=True, exist_ok=True)
+        torch.save(model.state_dict(), out / "model_state.pt")
+        OmegaConf.save(configs[0], out / "model_cfg.yaml")
+
+
+def load_trained_model(cfg, splits: UnifiedSplits, seed: int, device: str) -> TwoTowerModel:
+    out = model_dir(cfg, seed)
+    model = TwoTowerModel(OmegaConf.load(out / "model_cfg.yaml"), splits.vocab)
     model.load_state_dict(torch.load(out / "model_state.pt", map_location=device))
     return model.to(device).eval()
 
 
-# --------------------------------------------------------------------------- index
+def _weights_hash(cfg, seed: int) -> str:
+    return hashlib.sha256((model_dir(cfg, seed) / "model_state.pt").read_bytes()).hexdigest()
 
 
-def build_index(cfg) -> None:
+def build_indexes(cfg) -> None:
     device = resolve_device(cfg.device)
-    splits = UnifiedSplits.load(_processed_dir(cfg))
-    model = load_trained_model(cfg, splits, device)
-    index, _ = build_item_index(model, splits.vocab, factory=cfg.index.factory, device=device)
-    index.save(_index_path(cfg))
-    print(
-        f"[index] built {cfg.index.factory} over {index.item_ids.size} items -> {_index_path(cfg)}"
-    )
+    splits = UnifiedSplits.load(fold_dir(cfg, "final"))
+    for seed in cfg.final_seeds:
+        index = build_item_index(load_trained_model(cfg, splits, seed, device), cfg.index)
+        path = model_dir(cfg, seed) / "item.index"
+        index.save(path)
+        path.with_suffix(".sha256").write_text(_weights_hash(cfg, seed))
+        print(f"[index] {cfg.index.factory} over {index.item_ids.size} items -> {path}")
 
 
-# --------------------------------------------------------------------------- evaluate
+def load_index(cfg, seed: int) -> FaissIndex:
+    """Load the index of a seed; refuse one that was built from other weights."""
+    path = model_dir(cfg, seed) / "item.index"
+    if path.with_suffix(".sha256").read_text() != _weights_hash(cfg, seed):
+        raise RuntimeError(f"{path} was built from other weights; run `make index` again")
+    return FaissIndex.load(path)
+
+
+# --------------------------------------------------------------------------- the one test reading
 
 
 def evaluate(cfg) -> None:
     device = resolve_device(cfg.device)
-    splits = UnifiedSplits.load(_processed_dir(cfg))
-    k = max(cfg.eval.k_values)
-    model = load_trained_model(cfg, splits, device)
+    splits = UnifiedSplits.load(fold_dir(cfg, "final"))
+    protocol = EvaluationProtocol(splits, cfg.eval)
+    contexts, k = protocol.eval_set.contexts, protocol.k_max
 
-    if _index_path(cfg).exists():
-        index = FaissIndex.load(_index_path(cfg))
-    else:
-        index, _ = build_item_index(model, splits.vocab, factory=cfg.index.factory, device=device)
+    lists: dict[str, list[np.ndarray]] = {}
+    for name in cfg.tuning.baselines:
+        baseline = BASELINES[name]().fit(splits, **load_selected(cfg, name))
+        lists[name] = [baseline.recommend(contexts, k)]
+    lists["two_tower"] = []
+    for seed in cfg.final_seeds:
+        model = load_trained_model(cfg, splits, seed, device)
+        lists["two_tower"].append(retrieve(model, contexts, load_index(cfg, seed), k, device))
 
-    item_emb = model.encode_all_items(splits.vocab, device=device)
-    two_tower = retrieve(
-        model,
-        splits.test,
-        index,
-        k=k,
-        model_name=f"two_tower_{cfg.model.name}",
-        mask_seen=cfg.eval.mask_seen,
-        device=device,
+    out = reports_dir(cfg)
+    comparison, intervals, seeds, per_session = comparison_tables(protocol, lists, cfg)
+    slices = slice_table(per_session, build_slices(splits, protocol.eval_set, cfg.eval.slices), cfg)
+    write_table(comparison, out / "comparison.csv", markdown=True)
+    write_table(intervals, out / "intervals.csv")
+    write_table(seeds, out / "seeds.csv")
+    write_table(slices, out / "slices.csv")
+    np.savez_compressed(
+        out / "lists.npz",
+        targets=protocol.eval_set.targets,
+        user_ids=protocol.eval_set.user_ids,
+        **{name: runs[0] for name, runs in lists.items()},
     )
-    outputs = [*baseline_outputs(cfg, splits, k), two_tower]
-
-    protocol = EvaluationProtocol(splits, cfg.eval, item_embeddings=item_emb)
-    table = protocol.compare(outputs)
-    reports = _reports_dir(cfg)
-    paths = save_comparison(table, reports, stem="comparison")
-
-    # persist the two-tower output + report for the error-analysis notebook
-    report = protocol.evaluate(two_tower)
-    per_slice_frame(report.per_slice).to_csv(reports / "two_tower_slices.csv")
-    np.savez(
-        reports / "two_tower_output.npz",
-        recommended=two_tower.recommended,
-        user_ids=two_tower.user_ids,
-        target_categories=two_tower.target_categories,
-        targets=np.array([next(iter(g)) for g in two_tower.ground_truth]),
-    )
-    print(table.to_string())
-    print(f"[evaluate] wrote {paths['markdown']}")
+    for name, row in comparison.iterrows():
+        log_run(cfg, f"test-{name}", {}, row.to_dict())
+    print(comparison.T.to_string(), intervals.to_string(), slices.to_string(), sep="\n\n")
