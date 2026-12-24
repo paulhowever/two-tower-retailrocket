@@ -12,51 +12,40 @@ from twotower.models.towers import ItemTower, QueryTower
 
 
 class TwoTowerModel(nn.Module):
-    """Retrieval model scoring query-item pairs by temperature-scaled cosine similarity."""
+    """Retrieval model scoring query-item pairs by temperature-scaled cosine similarity.
 
-    def __init__(self, model_cfg, n_items: int, n_categories: int, temperature: float = 0.07):
+    ``item_categories`` (category index per item index) is a buffer, so callers pass item ids only.
+    """
+
+    def __init__(self, model_cfg, vocab: Vocab):
         super().__init__()
         self.embedding = ItemEmbedding(
-            n_items=n_items,
-            n_categories=n_categories,
+            n_items=vocab.n_items,
+            n_categories=vocab.n_categories,
             embedding_dim=model_cfg.embedding_dim,
             category_dim=model_cfg.get("category_dim", 32),
             use_category=model_cfg.get("use_category", True),
         )
         self.query_tower = QueryTower(self.embedding, model_cfg)
         self.item_tower = ItemTower(self.embedding, model_cfg)
-        self.temperature = temperature
         self.embedding_dim = model_cfg.embedding_dim
+        self.max_len = model_cfg.max_len
+        self.register_buffer("item_categories", torch.from_numpy(vocab.idx2category).long())
 
-    def encode_query(
-        self, item_seq: torch.Tensor, cat_seq: torch.Tensor, mask: torch.Tensor
-    ) -> torch.Tensor:
-        return self.query_tower(item_seq, cat_seq, mask)
+    def encode_query(self, item_seq: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        return self.query_tower(item_seq, self.item_categories[item_seq], mask)
 
-    def encode_item(self, item_idx: torch.Tensor, cat_idx: torch.Tensor) -> torch.Tensor:
-        return self.item_tower(item_idx, cat_idx)
-
-    def forward(self, batch: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
-        query = self.encode_query(batch["item_seq"], batch["cat_seq"], batch["mask"])
-        pos_item = self.encode_item(batch["target"], batch["target_cat"])
-        return query, pos_item
+    def encode_item(self, item_idx: torch.Tensor) -> torch.Tensor:
+        return self.item_tower(item_idx, self.item_categories[item_idx])
 
     @torch.no_grad()
-    def encode_all_items(
-        self, vocab: Vocab, device: str = "cpu", batch_size: int = 8192
-    ) -> np.ndarray:
-        """Embed the whole catalog with the item tower (for building the retrieval index).
-
-        Returns an array of shape ``(n_items, embedding_dim)`` where row ``i`` is item index
-        ``i``; row 0 (PAD) is zeros.
-        """
+    def encode_all_items(self, batch_size: int = 8192) -> np.ndarray:
+        """Catalogue embeddings ``[n_items, d]``; row ``i`` is item index ``i``, row 0 is zeros."""
         self.eval()
-        n = vocab.n_items
+        n = len(self.item_categories)
         out = np.zeros((n, self.embedding_dim), dtype=np.float32)
-        cats = torch.from_numpy(vocab.idx2category).long()
         for start in range(1, n, batch_size):
             end = min(start + batch_size, n)
-            idx = torch.arange(start, end, device=device)
-            emb = self.encode_item(idx, cats[start:end].to(device))
-            out[start:end] = emb.cpu().numpy()
+            idx = torch.arange(start, end, device=self.item_categories.device)
+            out[start:end] = self.encode_item(idx).cpu().numpy()
         return out

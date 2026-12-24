@@ -1,46 +1,43 @@
-"""Session encoders: output shapes and normalized-tower properties."""
+"""Session encoders inside the model: shapes, normalization, padding, causality."""
 
+import pytest
 import torch
 from omegaconf import OmegaConf
 
 from twotower.models.two_tower import TwoTowerModel
 
-BASE = {
-    "embedding_dim": 16,
-    "category_dim": 8,
-    "use_category": True,
-    "mlp_hidden": [16],
-    "dropout": 0.0,
-}
+ENCODERS = ["mean", "attention", "gru", "sasrec"]
 
 
-def _cfg(encoder: str, **extra):
-    return OmegaConf.create({**BASE, "name": encoder, "encoder": encoder, **extra})
+@pytest.fixture()
+def build(mini_splits):
+    def _build(encoder: str) -> TwoTowerModel:
+        cfg = {"encoder": encoder, "embedding_dim": 16, "category_dim": 8, "mlp_hidden": [16]}
+        torch.manual_seed(0)
+        return TwoTowerModel(OmegaConf.create({**cfg, "max_len": 8}), mini_splits.vocab).eval()
+
+    return _build
 
 
-def _batch(b=4, length=5, n_items=50, n_cats=10):
-    return {
-        "item_seq": torch.randint(1, n_items, (b, length)),
-        "cat_seq": torch.randint(1, n_cats, (b, length)),
-        "mask": torch.ones(b, length, dtype=torch.bool),
-        "target": torch.randint(1, n_items, (b,)),
-        "target_cat": torch.randint(1, n_cats, (b,)),
-    }
+@pytest.mark.parametrize("encoder", ENCODERS)
+def test_embeddings_are_normalized(build, encoder):
+    model = build(encoder)
+    items = torch.randint(1, 50, (4, 5))
+    query = model.encode_query(items, torch.ones_like(items, dtype=torch.bool))
+    assert query.shape == (4, 16)
+    for vectors in (query, model.encode_item(items[:, 0])):
+        assert torch.allclose(vectors.norm(dim=-1), torch.ones(4), atol=1e-5)
 
 
-def test_all_encoders_produce_normalized_query_embeddings():
-    for enc in ["mean", "attention", "gru", "sasrec"]:
-        model = TwoTowerModel(_cfg(enc, max_len=8), n_items=50, n_categories=10)
-        model.eval()
-        with torch.no_grad():
-            q, item = model(_batch())
-        assert q.shape == (4, 16)
-        assert item.shape == (4, 16)
-        norms = q.norm(dim=-1)
-        assert torch.allclose(norms, torch.ones_like(norms), atol=1e-5)
+@pytest.mark.parametrize("encoder", ENCODERS)
+def test_padding_does_not_change_the_query(build, encoder):
+    model = build(encoder)
+    items = torch.tensor([[3, 7, 9]])
+    padded = torch.tensor([[3, 7, 9, 0, 0]])
+    short = model.encode_query(items, items > 0)
+    assert torch.allclose(short, model.encode_query(padded, padded > 0), atol=1e-5)
 
 
-def test_shared_item_embedding_table():
-    model = TwoTowerModel(_cfg("mean"), n_items=50, n_categories=10)
-    # the session encoder and the item tower must reference the same embedding object
+def test_both_towers_share_one_embedding_table(build):
+    model = build("mean")
     assert model.query_tower.embedding is model.item_tower.embedding

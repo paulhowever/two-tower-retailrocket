@@ -1,33 +1,22 @@
-"""logQ correction: exact estimator math + streaming sketch approximation."""
+"""logQ correction: the candidate distribution of in-batch targets mixed with uniform draws."""
 
 import numpy as np
 
-from twotower.data.negatives import CountMinSketch
-from twotower.training.logq import build_log_q, exact_log_q
+from twotower.training.logq import candidate_log_q
+
+TARGETS = np.array([1] * 8 + [2] * 2)  # item 3 is never a target
+N_ITEMS = 4  # PAD + 3 items
 
 
-def test_exact_log_q_matches_definition(mini_splits):
-    log_q = exact_log_q(mini_splits.vocab).numpy()
-    probs = mini_splits.vocab.item_probability()
-    # for real items, log_q == log(prob); PAD is forced to a very low value
-    idx = np.arange(1, mini_splits.vocab.n_items)
-    assert np.allclose(log_q[idx], np.log(np.clip(probs[idx], 1e-12, None)), atol=1e-5)
-    assert log_q[0] < -1e6
+def test_without_uniform_negatives_q_is_the_target_frequency():
+    q = np.exp(candidate_log_q(TARGETS, N_ITEMS, mns_ratio=0.0).numpy())
+    assert np.allclose(q[1:3], [0.8, 0.2], atol=1e-6)
 
 
-def test_count_min_sketch_upper_bounds_true_count():
-    sketch = CountMinSketch(width=4096, depth=4, seed=1)
-    truth = {5: 10, 9: 3, 21: 100}
-    for key, c in truth.items():
-        sketch.update(key, c)
-    for key, c in truth.items():
-        assert sketch.query(key) >= c  # count-min never underestimates
-
-
-def test_sketch_log_q_close_to_exact(mini_splits):
-    exact = build_log_q(mini_splits.vocab, "exact").numpy()
-    sketch = build_log_q(mini_splits.vocab, "count_min_sketch").numpy()
-    idx = np.arange(1, mini_splits.vocab.n_items)
-    # sketch overestimates counts slightly -> correlated but not identical
-    corr = np.corrcoef(exact[idx], sketch[idx])[0, 1]
-    assert corr > 0.95
+def test_mixture_matches_empirical_candidate_frequency():
+    q = np.exp(candidate_log_q(TARGETS, N_ITEMS, mns_ratio=1.0).numpy())
+    rng = np.random.default_rng(0)
+    draws = np.r_[rng.choice(TARGETS, 200_000), rng.integers(1, N_ITEMS, 200_000)]
+    empirical = np.bincount(draws, minlength=N_ITEMS) / len(draws)
+    assert np.allclose(q[1:], empirical[1:], atol=5e-3)
+    assert np.isclose(q[1:].sum(), 1.0, atol=1e-5)

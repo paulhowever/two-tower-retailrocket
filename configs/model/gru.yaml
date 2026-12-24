@@ -8,3 +8,4 @@ gru_hidden: 128
 gru_layers: 1
 mlp_hidden: [256, 128]
 dropout: 0.1
+max_len: 20 # last items of the context the query tower sees

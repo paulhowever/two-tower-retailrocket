@@ -1,79 +1,75 @@
-"""Torch datasets and padded collation for two-tower training and evaluation.
+"""Padded arrays for training and evaluation.
 
-Training expands every session into autoregressive next-item pairs
-``(prefix = items[:t], target = items[t])``; evaluation uses a single leave-last-out
-pair per session ``(prefix = items[:-1], target = items[-1])``.
+Training turns a session into next-item pairs ``(items before position t, item t)`` for every
+position whose item is new to the session. That is the same task as the evaluation, where items
+already in the context are masked. Everything is kept in memory as arrays, so a batch is one
+indexing operation.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+
+import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import Dataset
 
 from twotower.data.vocab import PAD_IDX
 
 
-class SessionDataset(Dataset):
-    """Session dataset yielding (context prefix, next-item target) samples."""
+def pad_sequences(seqs: Sequence[Sequence[int]], max_len: int) -> tuple[np.ndarray, np.ndarray]:
+    """Right-pad to ``[N, max_len]``, keeping the last ``max_len`` items; also return lengths."""
+    out = np.full((len(seqs), max_len), PAD_IDX, dtype=np.int32)
+    lengths = np.zeros(len(seqs), dtype=np.int64)
+    for row, seq in enumerate(seqs):
+        tail = seq[-max_len:]
+        out[row, : len(tail)] = tail
+        lengths[row] = len(tail)
+    return out, lengths
 
-    def __init__(self, sessions: pd.DataFrame, mode: str = "train", max_len: int = 50):
-        if mode not in {"train", "eval"}:
-            raise ValueError("mode must be 'train' or 'eval'")
-        self.mode = mode
-        self.max_len = max_len
-        self.item_seqs = [list(s) for s in sessions["item_seq"].tolist()]
-        self.cat_seqs = [list(s) for s in sessions["cat_seq"].tolist()]
-        self.user_ids = sessions["user_id"].to_numpy()
-        self._index = self._build_index()
 
-    def _build_index(self) -> list[tuple[int, int]]:
-        pairs: list[tuple[int, int]] = []
-        for s, seq in enumerate(self.item_seqs):
-            if self.mode == "train":
-                # next-item pairs at every cut position within the session
-                for cut in range(1, len(seq)):
-                    pairs.append((s, cut))
-            else:
-                pairs.append((s, len(seq) - 1))  # leave-last-out
-        return pairs
+@dataclass
+class NextItemPairs:
+    """Context/target pairs as arrays."""
+
+    context: np.ndarray  # [N, max_len], right-padded with PAD_IDX
+    lengths: np.ndarray  # [N]
+    target: np.ndarray  # [N]
+
+    @classmethod
+    def from_sessions(cls, sessions: pd.DataFrame, max_len: int) -> NextItemPairs:
+        contexts, targets = [], []
+        for seq in sessions["item_seq"]:
+            seq = list(seq)
+            seen = {seq[0]} if seq else set()
+            for pos in range(1, len(seq)):
+                if seq[pos] not in seen:
+                    seen.add(seq[pos])
+                    contexts.append(seq[max(0, pos - max_len) : pos])
+                    targets.append(seq[pos])
+        context, lengths = pad_sequences(contexts, max_len)
+        return cls(context, lengths, np.array(targets, dtype=np.int64))
 
     def __len__(self) -> int:
-        return len(self._index)
+        return len(self.target)
 
-    def __getitem__(self, i: int) -> dict:
-        s, cut = self._index[i]
-        prefix_items = self.item_seqs[s][max(0, cut - self.max_len) : cut]
-        prefix_cats = self.cat_seqs[s][max(0, cut - self.max_len) : cut]
-        return {
-            "item_seq": prefix_items,
-            "cat_seq": prefix_cats,
-            "target": self.item_seqs[s][cut],
-            "target_cat": self.cat_seqs[s][cut],
-            "user_id": int(self.user_ids[s]),
-        }
+    def batches(self, batch_size: int, rng: np.random.Generator) -> Iterator[dict]:
+        """Yield shuffled batches, dropping the incomplete last one (unless it is the only one)."""
+        order = rng.permutation(len(self))
+        n_batches = max(len(self) // batch_size, 1)
+        for b in range(n_batches):
+            rows = order[b * batch_size : (b + 1) * batch_size]
+            yield {
+                **to_model_input(self.context[rows], self.lengths[rows]),
+                "target": torch.from_numpy(self.target[rows]),
+            }
 
 
-def collate_sessions(batch: list[dict]) -> dict[str, torch.Tensor]:
-    """Right-pad variable-length prefixes to a common length with a boolean mask."""
-    max_len = max(len(b["item_seq"]) for b in batch)
-    b = len(batch)
-    item_seq = torch.full((b, max_len), PAD_IDX, dtype=torch.long)
-    cat_seq = torch.full((b, max_len), PAD_IDX, dtype=torch.long)
-    mask = torch.zeros((b, max_len), dtype=torch.bool)
-    lengths = torch.zeros(b, dtype=torch.long)
-    for i, sample in enumerate(batch):
-        n = len(sample["item_seq"])
-        item_seq[i, :n] = torch.tensor(sample["item_seq"], dtype=torch.long)
-        cat_seq[i, :n] = torch.tensor(sample["cat_seq"], dtype=torch.long)
-        mask[i, :n] = True
-        lengths[i] = n
+def to_model_input(context: np.ndarray, lengths: np.ndarray) -> dict[str, torch.Tensor]:
+    """Trim a padded block to its longest row and build the mask."""
+    longest = int(lengths.max(initial=1))
     return {
-        "item_seq": item_seq,
-        "cat_seq": cat_seq,
-        "mask": mask,
-        "lengths": lengths,
-        "target": torch.tensor([s["target"] for s in batch], dtype=torch.long),
-        "target_cat": torch.tensor([s["target_cat"] for s in batch], dtype=torch.long),
-        "user_id": torch.tensor([s["user_id"] for s in batch], dtype=torch.long),
+        "item_seq": torch.from_numpy(context[:, :longest].astype(np.int64)),
+        "mask": torch.from_numpy(np.arange(longest)[None, :] < lengths[:, None]),
     }

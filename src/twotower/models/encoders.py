@@ -5,7 +5,7 @@ Every encoder maps a padded sequence of per-item embeddings ``[B, L, D_in]`` plu
 is masked everywhere — pooling over padded zeros is a classic silent bug.
 
 The encoder is a single config knob (``model.encoder``): ``mean`` (order-agnostic baseline),
-``attention`` (learned weights), ``gru`` (GRU4Rec-style), ``sasrec`` (transformer, best quality).
+``attention`` (learned weights), ``gru`` (GRU4Rec-style), ``sasrec`` (transformer).
 """
 
 from __future__ import annotations
@@ -107,8 +107,7 @@ class SASRecEncoder(nn.Module):
         h = self.encoder(h, mask=causal, src_key_padding_mask=~mask)
         lengths = mask.sum(dim=1).clamp(min=1)
         last_idx = (lengths - 1).view(-1, 1, 1).expand(-1, 1, h.size(-1))
-        out = h.gather(1, last_idx).squeeze(1)
-        return torch.nan_to_num(out)  # empty rows are impossible, but guard the transformer
+        return h.gather(1, last_idx).squeeze(1)
 
 
 def build_encoder(cfg, input_dim: int) -> nn.Module:

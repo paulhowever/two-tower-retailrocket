@@ -1,4 +1,4 @@
-# SASRec-style transformer session encoder (causal self-attention; best quality).
+# SASRec-style transformer session encoder (causal self-attention).
 name: sasrec
 encoder: sasrec
 embedding_dim: 128
@@ -7,6 +7,6 @@ category_dim: 32
 n_heads: 2
 n_blocks: 2
 ff_dim: 256
-max_len: 50
+max_len: 20 # last items of the context the query tower sees
 mlp_hidden: [256, 128]
 dropout: 0.2
