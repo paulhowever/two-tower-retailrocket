@@ -1,0 +1,5 @@
+# HNSW graph ANN index — best latency/recall trade-off at scale.
+name: hnsw
+factory: HNSW32,Flat
+metric: inner_product
+ef_search: 128

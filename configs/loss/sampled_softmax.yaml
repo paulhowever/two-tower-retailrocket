@@ -1,0 +1,7 @@
+# In-batch sampled-softmax cross-entropy with logQ correction + Mixed Negative Sampling.
+name: sampled_softmax
+temperature: 0.07 # scales cosine logits before softmax
+logq_correction: true # subtract log Q(item) to debias popular in-batch negatives
+logq_estimator: exact # exact | count_min_sketch
+mns_ratio: 1.0 # extra uniform catalog negatives per in-batch positive (0 disables MNS)
+mask_accidental_hits: true # mask negatives that equal the row's positive target

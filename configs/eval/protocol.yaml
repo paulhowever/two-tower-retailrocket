@@ -1,0 +1,19 @@
+# The evaluation protocol shared by every model.
+name: protocol
+k_values: [10, 20, 50, 100]
+primary_k_recall: 100 # headline Recall@K
+primary_k_ndcg: 10 # headline NDCG@K
+baseline_model: covisitation # deltas in the comparison table are computed vs this model
+mask_seen: true # remove items already seen in the session prefix / train history
+full_catalog_ranking: true # rank against the full catalog (no sampled metrics)
+
+slices:
+  user_activity:
+    cold: [0, 2] # train interactions in [lo, hi]
+    warm: [3, 20]
+    hot: [21, 100000000]
+  category_popularity:
+    head_quantile: 0.80 # top 20% of categories by train popularity = head
+    tail_quantile: 0.50 # bottom 50% = tail; middle = mid
+
+seeds: [42, 1337, 2024] # report mean +/- std across seeds

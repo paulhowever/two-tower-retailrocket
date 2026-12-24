@@ -1,0 +1,5 @@
+# Inverted-file ANN index. nlist ~ 4*sqrt(N); tune nprobe for recall/latency.
+name: ivf
+factory: IVF4096,Flat
+metric: inner_product
+nprobe: 32

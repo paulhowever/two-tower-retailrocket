@@ -1,0 +1,21 @@
+# RetailRocket e-commerce dataset (Kaggle: retailrocket/ecommerce-dataset)
+name: retailrocket
+source: kaggle
+kaggle_dataset: retailrocket/ecommerce-dataset
+
+# Sessionization
+session_gap_minutes: 30 # split a visitor's stream into sessions on inactivity gaps
+min_session_len: 2 # need >=1 context item + 1 target
+max_session_len: 50 # truncate very long sessions (keep the most recent items)
+
+# Item filtering (p-core)
+min_item_freq: 5 # drop items with < N interactions in train (p-core)
+
+# Global temporal split (fractions of the sorted timeline)
+val_fraction: 0.10 # most recent 10% before test cutoff -> validation horizon
+test_fraction: 0.10 # most recent 10% -> test horizon
+target: last # held-out target per eval session: last | successive
+
+# Optional subsampling to keep laptop/CPU training tractable.
+# null = use the full catalog. Set an int to keep the top-N most frequent items.
+top_n_items: 40000

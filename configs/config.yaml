@@ -1,0 +1,31 @@
+# Root Hydra config. Compose groups with e.g.:
+#   python scripts/train.py model=sasrec loss=sampled_softmax index=hnsw
+defaults:
+  - data: retailrocket
+  - model: sasrec
+  - training: default
+  - loss: sampled_softmax
+  - index: flat_ip
+  - eval: protocol
+  - _self_
+
+seed: 42
+device: auto # auto -> cuda | mps | cpu
+
+paths:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed
+  artifacts_dir: artifacts
+  reports_dir: artifacts/reports
+
+mlflow:
+  enabled: true
+  tracking_uri: sqlite:///mlflow.db # file store is deprecated in recent MLflow; sqlite is the recommended local backend
+  experiment: two-tower-retrieval
+
+hydra:
+  run:
+    dir: artifacts/hydra/${now:%Y-%m-%d_%H-%M-%S}
+  job:
+    chdir: false

@@ -1,0 +1,12 @@
+# SASRec-style transformer session encoder (causal self-attention; best quality).
+name: sasrec
+encoder: sasrec
+embedding_dim: 128
+use_category: true
+category_dim: 32
+n_heads: 2
+n_blocks: 2
+ff_dim: 256
+max_len: 50
+mlp_hidden: [256, 128]
+dropout: 0.2

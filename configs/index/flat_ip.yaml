@@ -1,0 +1,4 @@
+# Exact brute-force inner-product index (100% recall). Default for portfolio-scale catalogs.
+name: flat_ip
+factory: Flat
+metric: inner_product

@@ -1,0 +1,13 @@
+# Full laptop/CPU-MPS training run (produces the headline metrics).
+name: default
+batch_size: 2048
+epochs: 20
+lr: 0.001
+weight_decay: 0.00001
+warmup_steps: 500
+grad_clip: 1.0
+amp: true # no-op on CPU; used on CUDA/MPS
+num_workers: 4
+early_stopping_patience: 3 # on val Recall@100
+eval_every: 1
+retrain_on_train_plus_val: true # retrain best config on train+val before test
