@@ -1,33 +1,80 @@
-"""Render protocol reports to markdown / CSV for docs and MLflow artifacts."""
+"""Build the report tables and write them as CSV (and markdown for the comparison)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-
-def comparison_to_markdown(table: pd.DataFrame, float_fmt: str = "{:.4f}") -> str:
-    """Render the model-comparison DataFrame as a markdown table."""
-    formatted = table.copy()
-    for col in formatted.columns:
-        formatted[col] = formatted[col].map(lambda v: float_fmt.format(v) if pd.notna(v) else "—")
-    return formatted.to_markdown()
+from twotower.eval.bootstrap import interval, user_bootstrap
+from twotower.eval.protocol import EvaluationProtocol
 
 
-def save_comparison(
-    table: pd.DataFrame, reports_dir: str | Path, stem: str = "comparison"
-) -> dict[str, Path]:
-    """Persist the comparison table as both CSV and markdown; return the written paths."""
-    reports_dir = Path(reports_dir)
-    reports_dir.mkdir(parents=True, exist_ok=True)
-    csv_path = reports_dir / f"{stem}.csv"
-    md_path = reports_dir / f"{stem}.md"
-    table.to_csv(csv_path)
-    md_path.write_text(comparison_to_markdown(table) + "\n")
-    return {"csv": csv_path, "markdown": md_path}
+def write_table(table: pd.DataFrame, path: str | Path, markdown: bool = False) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table = table.round(6)
+    table.to_csv(path)
+    if markdown:
+        path.with_suffix(".md").write_text(table.to_markdown(floatfmt=".4f") + "\n")
 
 
-def per_slice_frame(per_slice: dict[str, dict[str, float]]) -> pd.DataFrame:
-    """Turn a report's per-slice dict into a tidy DataFrame indexed by slice name."""
-    return pd.DataFrame(per_slice).T
+def comparison_tables(protocol: EvaluationProtocol, lists: dict[str, list[np.ndarray]], cfg):
+    """Score every model.
+
+    ``lists[name]`` holds one ``[N, K]`` array per training seed (one for a baseline). A model's
+    per-session score is its mean over seeds. Returns the metric table, bootstrap intervals for the
+    two headline metrics, per-seed values and per-session scores.
+    """
+    primary = [f"recall@{cfg.eval.primary_k_recall}", f"ndcg@{cfg.eval.primary_k_ndcg}"]
+    reference = cfg.eval.reference_model
+    rows, seed_rows, per_session = {}, [], {}
+    for name, runs in lists.items():
+        scored = [protocol.per_session(run) for run in runs]
+        per_session[name] = sum(scored) / len(scored)
+        statistics = pd.DataFrame([protocol.list_statistics(run) for run in runs]).mean()
+        rows[name] = {**per_session[name].mean(), **statistics}
+        if len(runs) > 1:
+            for seed, scores in zip(cfg.final_seeds, scored, strict=True):
+                seed_rows.append({"model": name, "seed": seed, **scores[primary].mean()})
+    comparison = pd.DataFrame(rows).T.rename_axis("model")
+
+    interval_rows = []
+    ref = list(lists).index(reference)
+    for metric in primary:
+        values = np.column_stack([per_session[name][metric] for name in lists])
+        samples = user_bootstrap(
+            values, protocol.eval_set.user_ids, cfg.eval.bootstrap_resamples, seed=cfg.seed
+        )
+        for column, name in enumerate(lists):
+            low, high = interval(samples[:, column])
+            diff_low, diff_high = interval(samples[:, column] - samples[:, ref])
+            interval_rows.append(
+                {
+                    "model": name,
+                    "metric": metric,
+                    "value": values[:, column].mean(),
+                    "low": low,
+                    "high": high,
+                    f"minus {reference}": values[:, column].mean() - values[:, ref].mean(),
+                    "difference low": diff_low,
+                    "difference high": diff_high,
+                }
+            )
+    intervals = pd.DataFrame(interval_rows).set_index("model")
+    return comparison, intervals, pd.DataFrame(seed_rows).set_index("model"), per_session
+
+
+def slice_table(per_session: dict[str, pd.DataFrame], slices: dict, cfg) -> pd.DataFrame:
+    """Primary recall of every model on every slice."""
+    recall = f"recall@{cfg.eval.primary_k_recall}"
+    rows = []
+    for grouping, masks in slices.items():
+        for name, mask in masks.items():
+            row = {"grouping": grouping, "slice": name, "sessions": int(mask.sum())}
+            row["share"] = float(mask.mean())
+            for model, scores in per_session.items():
+                row[model] = float(scores[recall][mask].mean()) if mask.any() else np.nan
+            rows.append(row)
+    return pd.DataFrame(rows).set_index("grouping")

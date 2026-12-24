@@ -1,76 +1,38 @@
-"""Beyond-accuracy metrics: coverage, Gini, novelty, intra-list diversity, ARP.
+"""What the lists consist of: coverage, exposure concentration, popularity, category variety.
 
-These expose the degeneracy that pure-NDCG optimization hides — a recommender can score well
-while collapsing to a handful of popular head items. Formulas follow Kaminskas & Bridge and
-the popularity-bias literature.
+PAD entries (an unfilled slot) are never counted as items.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
+from twotower.data.vocab import PAD_IDX
 
-def catalog_coverage(recommended: np.ndarray, n_catalog_items: int, k: int) -> float:
-    """Fraction of the catalog that appears in *any* instance's top-K."""
+
+def catalog_coverage(recommended: np.ndarray, n_items: int, k: int) -> float:
+    """Share of the catalogue that appears in at least one top-K list (``n_items`` includes PAD)."""
     unique = np.unique(recommended[:, :k])
-    unique = unique[unique > 0]  # exclude PAD
-    return len(unique) / max(n_catalog_items, 1)
+    return float((unique != PAD_IDX).sum() / max(n_items - 1, 1))
 
 
 def gini_coefficient(recommended: np.ndarray, n_items: int, k: int) -> float:
-    """Gini of item exposure over recommendations. 0 = uniform, ->1 = concentrated on few items."""
+    """Gini of item exposure: 0 = every item shown equally often, near 1 = a few items take all."""
     counts = np.bincount(recommended[:, :k].reshape(-1), minlength=n_items).astype(np.float64)
-    counts = counts[1:]  # drop PAD
-    counts = np.sort(counts)
-    n = len(counts)
-    total = counts.sum()
-    if total == 0 or n == 0:
-        return 0.0
-    index = np.arange(1, n + 1)
-    return float((np.sum((2 * index - n - 1) * counts)) / (n * total))
-
-
-def shannon_entropy(recommended: np.ndarray, n_items: int, k: int) -> float:
-    """Shannon entropy (bits) of the recommendation-frequency distribution."""
-    counts = np.bincount(recommended[:, :k].reshape(-1), minlength=n_items).astype(np.float64)
-    counts = counts[1:]
-    total = counts.sum()
+    counts = np.sort(counts[1:])  # drop PAD
+    n, total = len(counts), counts.sum()
     if total == 0:
         return 0.0
-    p = counts[counts > 0] / total
-    return float(-np.sum(p * np.log2(p)))
+    return float(np.sum((2 * np.arange(1, n + 1) - n - 1) * counts) / (n * total))
 
 
-def novelty_at_k(
-    recommended: np.ndarray, item_freq: np.ndarray, n_interactions: float, k: int
-) -> np.ndarray:
-    """Per-instance mean self-information ``-log2 p(i)`` of recommended items (higher = novel)."""
-    p = np.clip(item_freq / max(n_interactions, 1.0), 1e-12, None)
-    self_info = -np.log2(p)  # indexed by item idx
-    topk = recommended[:, :k]
-    return self_info[topk].mean(axis=1)
+def mean_popularity(recommended: np.ndarray, item_freq: np.ndarray, k: int) -> float:
+    """Mean number of fit-period interactions of the recommended items."""
+    top = recommended[:, :k]
+    return float(item_freq[top[top != PAD_IDX]].mean())
 
 
-def average_recommendation_popularity(
-    recommended: np.ndarray, item_freq: np.ndarray, k: int
-) -> np.ndarray:
-    """Per-instance mean train popularity of recommended items (the popularity-bias number)."""
-    topk = recommended[:, :k]
-    return item_freq[topk].mean(axis=1)
-
-
-def intra_list_diversity(
-    recommended: np.ndarray, item_embeddings: np.ndarray, k: int
-) -> np.ndarray:
-    """Per-instance ``1 - mean pairwise cosine`` over the top-K item embeddings.
-
-    Embeddings are assumed L2-normalized, so cosine is a dot product. Requires ``k >= 2``.
-    """
-    if k < 2:
-        raise ValueError("intra-list diversity needs k >= 2")
-    topk = recommended[:, :k]
-    emb = item_embeddings[topk]  # [N, k, d]
-    sim = np.einsum("nkd,nld->nkl", emb, emb)  # [N, k, k]
-    iu = np.triu_indices(k, k=1)
-    pair_sim = sim[:, iu[0], iu[1]]  # [N, n_pairs]
-    return 1.0 - pair_sim.mean(axis=1)
+def distinct_categories(recommended: np.ndarray, idx2category: np.ndarray, k: int) -> float:
+    """Mean number of different categories in a top-K list."""
+    cats = np.sort(idx2category[recommended[:, :k]], axis=1)
+    return float((1 + (cats[:, 1:] != cats[:, :-1]).sum(axis=1)).mean())

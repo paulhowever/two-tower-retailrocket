@@ -1,5 +1,5 @@
 """Offline evaluation protocol shared by every model."""
 
-from twotower.eval.protocol import EvaluationProtocol, RetrievalOutput
+from twotower.eval.protocol import EvalSet, EvaluationProtocol
 
-__all__ = ["EvaluationProtocol", "RetrievalOutput"]
+__all__ = ["EvalSet", "EvaluationProtocol"]

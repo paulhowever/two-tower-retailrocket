@@ -1,42 +1,32 @@
-"""Beyond-accuracy metrics on known inputs."""
+"""List statistics on known inputs."""
 
 import numpy as np
 
 from twotower.eval.catalog_metrics import (
     catalog_coverage,
+    distinct_categories,
     gini_coefficient,
-    intra_list_diversity,
-    novelty_at_k,
+    mean_popularity,
 )
 
 
-def test_gini_uniform_is_zero():
-    # every item recommended exactly once -> perfectly uniform exposure -> Gini 0
-    rec = np.array([[1, 2, 3, 4]])
-    assert np.isclose(gini_coefficient(rec, n_items=5, k=4), 0.0, atol=1e-9)
+def test_gini_is_zero_when_every_item_is_shown_once():
+    assert np.isclose(gini_coefficient(np.array([[1, 2, 3, 4]]), n_items=5, k=4), 0.0)
 
 
-def test_gini_concentrated_is_high():
-    # all exposure on a single item -> Gini reaches its maximum (n-1)/n for n catalog items
-    rec = np.array([[1, 1, 1, 1], [1, 1, 1, 1]])
-    n_items = 101  # 100 real items -> max Gini = 0.99
-    assert gini_coefficient(rec, n_items=n_items, k=4) > 0.95
+def test_gini_is_near_one_when_one_item_takes_everything():
+    assert gini_coefficient(np.array([[1], [1], [1]]), n_items=101, k=1) > 0.95
 
 
-def test_catalog_coverage():
-    rec = np.array([[1, 2], [2, 3]])  # unique items {1,2,3} out of 10
-    assert np.isclose(catalog_coverage(rec, n_catalog_items=10, k=2), 0.3)
+def test_coverage_counts_real_items_only():
+    recommended = np.array([[1, 2], [2, 0]])  # 0 is an empty slot
+    assert np.isclose(catalog_coverage(recommended, n_items=11, k=2), 0.2)
 
 
-def test_novelty_rare_items_more_novel():
-    item_freq = np.array([0.0, 100.0, 1.0])  # index 1 popular, index 2 rare
-    pop = novelty_at_k(np.array([[1]]), item_freq, n_interactions=101, k=1)[0]
-    rare = novelty_at_k(np.array([[2]]), item_freq, n_interactions=101, k=1)[0]
-    assert rare > pop
+def test_mean_popularity_ignores_empty_slots():
+    assert mean_popularity(np.array([[1, 2, 0]]), np.array([0.0, 100.0, 2.0]), k=3) == 51.0
 
 
-def test_intra_list_diversity_identical_items_zero():
-    emb = np.zeros((3, 4), dtype=np.float32)
-    emb[1] = emb[2] = np.array([1, 0, 0, 0])  # two identical normalized vectors
-    ild = intra_list_diversity(np.array([[1, 2]]), emb, k=2)[0]
-    assert np.isclose(ild, 0.0, atol=1e-6)
+def test_distinct_categories():
+    idx2category = np.array([0, 5, 5, 6])
+    assert distinct_categories(np.array([[1, 2, 3], [1, 2, 1]]), idx2category, k=3) == 1.5

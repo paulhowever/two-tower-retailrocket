@@ -1,129 +1,82 @@
-"""The evaluation protocol: one contract every model plugs into.
+"""One evaluation for every model.
 
-A model produces a :class:`RetrievalOutput` over the shared :class:`~twotower.data.UnifiedSplits`;
-the protocol owns metrics, slicing and reporting. This is what makes offline comparison fair —
-identical splits, identical seen-item masking, identical full-catalog ranking for every model.
+``EvalSet`` fixes the sessions, contexts and targets of a fold. A model is a function from the
+contexts to ``[N, K]`` item indices over the fold's catalogue; ``EvaluationProtocol`` checks those
+lists and computes everything else, so no model brings its own scoring code.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
 from twotower.data.splits import UnifiedSplits
+from twotower.data.vocab import PAD_IDX
 from twotower.eval import catalog_metrics as cm
-from twotower.eval.metrics import ACCURACY_METRICS
-from twotower.eval.slicing import category_slices, user_activity_slices
+from twotower.eval.metrics import ACCURACY_METRICS, target_ranks
 
 
-@dataclass
-class RetrievalOutput:
-    """A model's top-K predictions over the evaluation split."""
+@dataclass(frozen=True)
+class EvalSet:
+    """Held-out sessions of a fold: context, one target that is not in the context, visitor."""
 
-    model_name: str
-    user_ids: np.ndarray  # [N]
-    recommended: np.ndarray  # [N, Kmax] rank-ordered item indices
-    ground_truth: list[set[int]]  # [N] held-out relevant items per instance
-    target_categories: np.ndarray  # [N] category index of each instance's target
+    contexts: list[list[int]]
+    targets: np.ndarray
+    user_ids: np.ndarray
 
-
-@dataclass
-class ProtocolReport:
-    model_name: str
-    overall: dict[str, float]
-    catalog: dict[str, float]
-    per_slice: dict[str, dict[str, float]] = field(default_factory=dict)
+    @classmethod
+    def from_splits(cls, splits: UnifiedSplits) -> EvalSet:
+        seqs = [list(map(int, seq)) for seq in splits.holdout["item_seq"]]
+        return cls(
+            contexts=[seq[:-1] for seq in seqs],
+            targets=np.array([seq[-1] for seq in seqs], dtype=np.int64),
+            user_ids=splits.holdout["user_id"].to_numpy(),
+        )
 
 
 class EvaluationProtocol:
-    """Run the metric suite over retrieval outputs."""
-
-    def __init__(self, splits: UnifiedSplits, cfg, item_embeddings: np.ndarray | None = None):
-        self.splits = splits
+    def __init__(self, splits: UnifiedSplits, cfg):
         self.vocab = splits.vocab
+        self.eval_set = EvalSet.from_splits(splits)
         self.cfg = cfg
-        self.item_embeddings = item_embeddings
-        self.k_values = list(cfg.k_values)
-        self.primary_k_recall = cfg.primary_k_recall
-        self.primary_k_ndcg = cfg.primary_k_ndcg
-        self.item_freq = splits.vocab.item_freq
-        self.n_interactions = float(splits.vocab.item_freq.sum())
+        self.k_max = max(cfg.k_values)
 
-    def evaluate(self, output: RetrievalOutput) -> ProtocolReport:
-        gt = output.ground_truth
-        rec = output.recommended
+    def check(self, recommended: np.ndarray) -> None:
+        """Raise if a list has the wrong shape, repeats an item or contains a context item."""
+        if recommended.shape != (len(self.eval_set.targets), self.k_max):
+            raise ValueError(f"expected {self.k_max} items per session, got {recommended.shape}")
+        ordered = np.sort(recommended, axis=1)
+        if ((ordered[:, 1:] == ordered[:, :-1]) & (ordered[:, 1:] != PAD_IDX)).any():
+            raise ValueError("an item is recommended twice in one list")
+        for row, context in zip(recommended, self.eval_set.contexts, strict=True):
+            if np.isin(row, context).any():
+                raise ValueError("an item of the session context is recommended")
 
-        overall: dict[str, float] = {}
-        # cache per-instance arrays for the two headline metrics (reused by slicing)
-        recall_primary = ACCURACY_METRICS["recall"](rec, gt, self.primary_k_recall)
-        ndcg_primary = ACCURACY_METRICS["ndcg"](rec, gt, self.primary_k_ndcg)
-        for k in self.k_values:
-            for name, fn in ACCURACY_METRICS.items():
-                overall[f"{name}@{k}"] = float(fn(rec, gt, k).mean())
+    def per_session(self, recommended: np.ndarray) -> pd.DataFrame:
+        """One row per held-out session, one column per metric@K."""
+        self.check(recommended)
+        ranks = target_ranks(recommended, self.eval_set.targets)
+        return pd.DataFrame(
+            {
+                f"{name}@{k}": fn(ranks, k)
+                for k in self.cfg.k_values
+                for name, fn in ACCURACY_METRICS.items()
+            }
+        )
 
-        catalog = self._catalog_metrics(rec)
-        per_slice = self._slice_metrics(output, recall_primary, ndcg_primary)
-        return ProtocolReport(output.model_name, overall, catalog, per_slice)
-
-    def _catalog_metrics(self, rec: np.ndarray) -> dict[str, float]:
-        kc = self.primary_k_recall
-        kd = min(self.primary_k_ndcg, rec.shape[1])
-        n_items = self.vocab.n_items
-        catalog = {
-            f"coverage@{kc}": cm.catalog_coverage(rec, n_items - 1, kc),
-            f"gini@{kc}": cm.gini_coefficient(rec, n_items, kc),
-            f"entropy@{kc}": cm.shannon_entropy(rec, n_items, kc),
-            f"novelty@{kd}": float(
-                cm.novelty_at_k(rec, self.item_freq, self.n_interactions, kd).mean()
-            ),
-            f"arp@{kd}": float(
-                cm.average_recommendation_popularity(rec, self.item_freq, kd).mean()
-            ),
+    def list_statistics(self, recommended: np.ndarray) -> dict[str, float]:
+        k, n_items = self.cfg.primary_k_recall, self.vocab.n_items
+        return {
+            f"coverage@{k}": cm.catalog_coverage(recommended, n_items, k),
+            f"gini@{k}": cm.gini_coefficient(recommended, n_items, k),
+            "popularity@10": cm.mean_popularity(recommended, self.vocab.item_freq, 10),
+            "categories@10": cm.distinct_categories(recommended, self.vocab.idx2category, 10),
         }
-        if self.item_embeddings is not None and kd >= 2:
-            catalog[f"ild@{kd}"] = float(
-                cm.intra_list_diversity(rec, self.item_embeddings, kd).mean()
-            )
-        return catalog
 
-    def _slice_metrics(
-        self, output: RetrievalOutput, recall_primary: np.ndarray, ndcg_primary: np.ndarray
-    ) -> dict[str, dict[str, float]]:
-        result: dict[str, dict[str, float]] = {}
-        ua = user_activity_slices(
-            output.user_ids, self.splits.user_activity, dict(self.cfg.slices.user_activity)
-        )
-        cat = category_slices(
-            output.target_categories,
-            self.vocab,
-            self.cfg.slices.category_popularity.head_quantile,
-            self.cfg.slices.category_popularity.tail_quantile,
-        )
-        rk, nk = self.primary_k_recall, self.primary_k_ndcg
-        for group, masks in {"user_activity": ua, "category_popularity": cat}.items():
-            for slice_name, mask in masks.items():
-                key = f"{group}:{slice_name}"
-                if mask.sum() == 0:
-                    result[key] = {f"recall@{rk}": float("nan"), f"ndcg@{nk}": float("nan"), "n": 0}
-                    continue
-                result[key] = {
-                    f"recall@{rk}": float(recall_primary[mask].mean()),
-                    f"ndcg@{nk}": float(ndcg_primary[mask].mean()),
-                    "n": int(mask.sum()),
-                }
-        return result
-
-    def compare(self, outputs: list[RetrievalOutput]) -> pd.DataFrame:
-        """Build the unified comparison table with relative deltas vs the configured baseline."""
-        reports = {o.model_name: self.evaluate(o) for o in outputs}
-        rows = {name: {**r.overall, **r.catalog} for name, r in reports.items()}
-        table = pd.DataFrame(rows).T
-        baseline = self.cfg.baseline_model
-        if baseline in table.index:
-            rk, nk = self.primary_k_recall, self.primary_k_ndcg
-            for col in [f"recall@{rk}", f"ndcg@{nk}"]:
-                base = table.loc[baseline, col]
-                table[f"Δ% {col}"] = (table[col] - base) / base * 100.0 if base else np.nan
-        return table
+    def primary(self, recommended: np.ndarray) -> dict[str, float]:
+        """The two headline numbers, used for every choice made on the tuning fold."""
+        scores = self.per_session(recommended)
+        names = [f"recall@{self.cfg.primary_k_recall}", f"ndcg@{self.cfg.primary_k_ndcg}"]
+        return {name: float(scores[name].mean()) for name in names}

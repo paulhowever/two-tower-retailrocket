@@ -1,49 +1,39 @@
-"""Assign evaluation instances to user-activity and category-popularity slices.
-
-Slicing turns a single aggregate number into the per-segment breakdown that error analysis
-needs (cold-start gap, head/tail behaviour). Because metrics are per-instance, a slice is just
-a boolean mask.
-"""
+"""Groups of held-out sessions for the error analysis. Limits are fixed in the config."""
 
 from __future__ import annotations
 
 import numpy as np
 
-from twotower.data.vocab import Vocab
+from twotower.baselines import cooccurrence
+from twotower.data.splits import UnifiedSplits
+from twotower.eval.protocol import EvalSet
 
 
-def user_activity_slices(
-    user_ids: np.ndarray, user_activity: dict[int, int], thresholds: dict
-) -> dict[str, np.ndarray]:
-    """Boolean masks for cold / warm / hot users by their train interaction count."""
-    activity = np.array([user_activity.get(int(u), 0) for u in user_ids])
-    masks: dict[str, np.ndarray] = {}
-    for name, (lo, hi) in thresholds.items():
-        masks[name] = (activity >= lo) & (activity <= hi)
-    return masks
+def _ranges(values: np.ndarray, limits: dict) -> dict[str, np.ndarray]:
+    return {name: (values >= lo) & (values <= hi) for name, (lo, hi) in limits.items()}
 
 
-def category_popularity(vocab: Vocab) -> np.ndarray:
-    """Total train interactions per category index (index 0 = unknown)."""
-    pop = np.zeros(vocab.n_categories, dtype=np.float64)
-    np.add.at(pop, vocab.idx2category, vocab.item_freq)
-    return pop
+def seen_together(splits: UnifiedSplits, eval_set: EvalSet) -> np.ndarray:
+    """True where the target shares at least one fit session with an item of the context."""
+    pairs = cooccurrence(splits.train["item_seq"], splits.vocab.n_items)
+    return np.array(
+        [
+            pairs[context, target].sum() > 0
+            for context, target in zip(eval_set.contexts, eval_set.targets, strict=True)
+        ]
+    )
 
 
-def category_slices(
-    target_categories: np.ndarray, vocab: Vocab, head_quantile: float, tail_quantile: float
-) -> dict[str, np.ndarray]:
-    """Boolean masks for head / mid / tail categories by the target category's train popularity."""
-    pop = category_popularity(vocab)
-    non_zero = pop[pop > 0]
-    if len(non_zero) == 0:
-        n = len(target_categories)
-        return {"head": np.zeros(n, bool), "mid": np.zeros(n, bool), "tail": np.zeros(n, bool)}
-    head_cut = np.quantile(non_zero, head_quantile)
-    tail_cut = np.quantile(non_zero, tail_quantile)
-    cat_pop = pop[target_categories]
+def build_slices(splits: UnifiedSplits, eval_set: EvalSet, cfg) -> dict[str, dict[str, np.ndarray]]:
+    """``{grouping: {slice: boolean mask}}``; every grouping is a partition of the sessions."""
+    activity = np.array([splits.user_activity.get(int(u), 0) for u in eval_set.user_ids])
+    distinct = np.array([len(set(c)) for c in eval_set.contexts])
+    together = seen_together(splits, eval_set)
     return {
-        "head": cat_pop >= head_cut,
-        "tail": cat_pop <= tail_cut,
-        "mid": (cat_pop < head_cut) & (cat_pop > tail_cut),
+        "target seen with context in fit data": {"yes": together, "no": ~together},
+        "distinct items in context": _ranges(distinct, cfg.context_items),
+        "visitor's events in fit data": _ranges(activity, cfg.user_activity),
+        "target's events in fit data": _ranges(
+            splits.vocab.item_freq[eval_set.targets], cfg.target_frequency
+        ),
     }
