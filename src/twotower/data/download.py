@@ -3,8 +3,8 @@
 The dataset (``retailrocket/ecommerce-dataset`` on Kaggle) ships three files:
 ``events.csv`` (timestamp, visitorid, event, itemid, transactionid),
 ``item_properties_part{1,2}.csv`` (timestamp, itemid, property, value), and
-``category_tree.csv``. We normalize events to ``[user_id, item_id, ts, event]`` and derive
-an ``item_id -> category_id`` map from the ``categoryid`` property (its latest value).
+``category_tree.csv`` (not used here). Events become ``[user_id, item_id, ts, event]``; item
+categories come from the ``categoryid`` property.
 """
 
 from __future__ import annotations
@@ -48,18 +48,21 @@ def load_events(raw_dir: str | Path) -> pd.DataFrame:
     ]
 
 
-def load_item_categories(raw_dir: str | Path) -> dict[int, int]:
-    """Return ``item_id -> category_id`` using the most recent ``categoryid`` property."""
-    raw_dir = Path(raw_dir)
-    parts = [
-        p
-        for p in ("item_properties_part1.csv", "item_properties_part2.csv")
-        if (raw_dir / p).exists()
-    ]
-    if not parts:
-        return {}
-    frames = [pd.read_csv(raw_dir / p) for p in parts]
-    props = pd.concat(frames, ignore_index=True)
-    cats = props[props["property"] == "categoryid"].copy()
-    cats = cats.sort_values("timestamp").drop_duplicates("itemid", keep="last")
-    return {int(i): int(v) for i, v in zip(cats["itemid"], cats["value"], strict=True)}
+def load_item_categories(raw_dir: str | Path) -> pd.DataFrame:
+    """Return every ``categoryid`` record as ``[item_id, ts, category_id]``.
+
+    The files hold weekly snapshots, so an item can change category; the caller decides up to which
+    moment the records may be used. Read in chunks: the two files are about 900 MB.
+    """
+    frames = []
+    for part in ("item_properties_part1.csv", "item_properties_part2.csv"):
+        for chunk in pd.read_csv(Path(raw_dir) / part, chunksize=1_000_000):
+            frames.append(chunk[chunk["property"] == "categoryid"])
+    records = pd.concat(frames, ignore_index=True)
+    return pd.DataFrame(
+        {
+            "item_id": records["itemid"].astype("int64"),
+            "ts": records["timestamp"].astype("int64"),
+            "category_id": records["value"].astype("int64"),
+        }
+    )

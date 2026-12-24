@@ -23,8 +23,8 @@ def generate_events(
     category_stickiness: float = 0.7,
     horizon_days: int = 60,
     seed: int = 42,
-) -> tuple[pd.DataFrame, dict[int, int]]:
-    """Return a normalized event log and an ``item_id -> category_id`` map.
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return a normalized event log and item categories ``[item_id, ts, category_id]``.
 
     The event DataFrame has columns ``[user_id, item_id, ts, event]`` matching the schema
     expected by :func:`twotower.data.sessionize.sessionize`.
@@ -82,4 +82,7 @@ def generate_events(
             "event": "view",
         }
     )
-    return events, cat_map
+    categories = pd.DataFrame(
+        {"item_id": list(cat_map), "ts": 0, "category_id": list(cat_map.values())}
+    )
+    return events, categories

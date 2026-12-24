@@ -63,13 +63,14 @@ class Vocab:
         item2idx = {int(raw): idx for idx, raw in enumerate(ordered, start=1)}
         n_items = len(item2idx) + 1  # +1 for PAD
 
-        raw_categories = sorted({int(item_categories.get(int(r), 0)) for r in ordered})
+        # items without a known category keep index 0 instead of forming a category of their own
+        raw_categories = sorted({int(item_categories[r]) for r in item2idx if r in item_categories})
         cat2idx = {c: i for i, c in enumerate(raw_categories, start=1)}
 
         idx2category = np.zeros(n_items, dtype=np.int64)
         item_freq = np.zeros(n_items, dtype=np.float64)
         for raw, idx in item2idx.items():
-            idx2category[idx] = cat2idx.get(int(item_categories.get(raw, 0)), UNKNOWN_CATEGORY)
+            idx2category[idx] = cat2idx.get(item_categories.get(raw), UNKNOWN_CATEGORY)
             item_freq[idx] = float(train_counts.get(raw, 0))
 
         return cls(

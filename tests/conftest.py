@@ -6,7 +6,7 @@ import pytest
 from omegaconf import OmegaConf
 
 from twotower.data.sessionize import sessionize
-from twotower.data.splits import build_unified_splits
+from twotower.data.splits import build_folds
 from twotower.data.synthetic import generate_events
 
 
@@ -16,28 +16,30 @@ def mini_events():
 
 
 @pytest.fixture(scope="session")
-def mini_splits(mini_events):
+def mini_folds(mini_events):
     events, categories = mini_events
     sessions = sessionize(events, session_gap_minutes=30, min_session_len=2, max_session_len=20)
-    return build_unified_splits(
-        sessions, categories, val_fraction=0.1, test_fraction=0.1, min_item_freq=2, top_n_items=None
-    )
+    return build_folds(sessions, categories, min_item_freq=2)
+
+
+@pytest.fixture(scope="session")
+def mini_splits(mini_folds):
+    return mini_folds["final"]
 
 
 @pytest.fixture(scope="session")
 def eval_cfg():
     return OmegaConf.create(
         {
-            "k_values": [10, 20, 50, 100],
+            "k_values": [10, 100],
             "primary_k_recall": 100,
             "primary_k_ndcg": 10,
-            "baseline_model": "covisitation",
-            "mask_seen": True,
-            "full_catalog_ranking": True,
+            "reference_model": "covisitation",
+            "bootstrap_resamples": 50,
             "slices": {
-                "user_activity": {"cold": [0, 2], "warm": [3, 20], "hot": [21, 100000000]},
-                "category_popularity": {"head_quantile": 0.8, "tail_quantile": 0.5},
+                "context_items": {"1": [1, 1], "2+": [2, 10**6]},
+                "user_activity": {"new": [0, 0], "known": [1, 10**9]},
+                "target_frequency": {"rare": [0, 19], "frequent": [20, 10**9]},
             },
-            "seeds": [42],
         }
     )

@@ -1,4 +1,4 @@
-"""Data layer: download, sessionization, unified temporal splits, torch datasets."""
+"""Data layer: download, sessionization, temporal folds, torch datasets."""
 
 from twotower.data.splits import UnifiedSplits
 from twotower.data.vocab import Vocab

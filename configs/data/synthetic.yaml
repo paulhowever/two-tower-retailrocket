@@ -1,5 +1,5 @@
 # Synthetic session generator — self-contained, no Kaggle needed.
-# Used by CI, `make smoke`, and the test suite. Produces a small but realistic
+# Used by CI, `make smoke`, and the test suite. Produces a small
 # power-law catalog with category-coherent sessions so every downstream stage runs.
 name: synthetic
 source: synthetic
@@ -18,5 +18,4 @@ max_session_len: 30
 min_item_freq: 3
 val_fraction: 0.10
 test_fraction: 0.10
-target: last
 top_n_items: null

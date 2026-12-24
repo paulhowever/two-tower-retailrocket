@@ -21,10 +21,10 @@ def sessionize(
 ) -> pd.DataFrame:
     """Group events into sessions.
 
-    Returns a DataFrame with one row per session and columns
-    ``[session_id, user_id, item_seq, ts_seq, last_ts]`` where ``item_seq`` is the ordered
-    list of raw item ids. Sessions shorter than ``min_session_len`` are dropped; sessions
-    longer than ``max_session_len`` keep their most recent ``max_session_len`` items.
+    Returns one row per session: ``session_id, user_id, item_seq, ts_seq, start_ts, last_ts,
+    length``, where ``item_seq`` is the ordered list of raw item ids. Sessions with fewer than
+    ``min_session_len`` events are dropped; longer sessions keep their most recent
+    ``max_session_len`` events.
     """
     missing = set(REQUIRED_COLUMNS) - set(events.columns)
     if missing:
@@ -49,6 +49,7 @@ def sessionize(
         user_id=("user_id", "first"),
         item_seq=("item_id", list),
         ts_seq=("ts", list),
+        start_ts=("ts", "min"),
         last_ts=("ts", "max"),
     ).reset_index()
 

@@ -1,11 +1,15 @@
-"""Global temporal split + the ``UnifiedSplits`` contract.
+"""Global temporal folds + the ``UnifiedSplits`` contract.
 
-The whole project is built around a single, frozen split artifact that every model
-(baselines and the two-tower alike) is scored against — this is what makes the
-"single comparison protocol" claim true in code rather than in prose.
+The timeline is cut twice at fixed moments:
 
-Splitting follows current sequential-recommendation best practice (a *global temporal*
-split on a wall-clock cutoff, not per-user leave-one-out, which leaks the future).
+    |------------ train ------------|---- val ----|---- test ----|
+    fold "tune":  fit on train          score val    (test is not in this artifact)
+    fold "final": fit on train + val                 score test
+
+Every choice (baseline parameters, encoder, loss, number of epochs) is made on fold ``tune``.
+Fold ``final`` is used to refit the chosen configurations and to score them once.
+Catalogue, item frequencies, item categories and user activity are taken from the fit part of the
+same fold only.
 """
 
 from __future__ import annotations
@@ -19,121 +23,137 @@ import pandas as pd
 
 from twotower.data.vocab import PAD_IDX, Vocab
 
+COLUMNS = ["session_id", "user_id", "item_seq", "cat_seq", "length", "start_ts", "last_ts"]
+
 
 @dataclass
 class UnifiedSplits:
-    """Frozen train/val/test sessions over a shared vocabulary.
+    """One fold: sessions to fit on and held-out sessions, over a shared vocabulary.
 
-    Every session's ``item_seq`` / ``cat_seq`` are *encoded* item / category indices.
-    For val and test the last item of each session is the held-out retrieval target;
-    the preceding items are the query context.
+    ``item_seq`` / ``cat_seq`` are encoded indices. In ``holdout`` the last item of each session is
+    the target and never occurs earlier in that session; the items before it are the context.
     """
 
     train: pd.DataFrame
-    val: pd.DataFrame
-    test: pd.DataFrame
+    holdout: pd.DataFrame
     vocab: Vocab
-    user_activity: dict[int, int]  # user_id -> number of train interactions (for cold-start slices)
+    user_activity: dict[int, int]  # user_id -> number of interactions in the fit part
+    # held-out sessions with a new item before the catalogue filter; for the summary, not saved
+    n_raw_holdout: int = 0
 
-    def save(self, processed_dir: str | Path) -> None:
-        processed_dir = Path(processed_dir)
-        processed_dir.mkdir(parents=True, exist_ok=True)
-        self.train.to_parquet(processed_dir / "train.parquet")
-        self.val.to_parquet(processed_dir / "val.parquet")
-        self.test.to_parquet(processed_dir / "test.parquet")
-        self.vocab.save(processed_dir / "vocab")
-        pd.Series(self.user_activity, name="train_interactions").to_frame().to_parquet(
-            processed_dir / "user_activity.parquet"
+    def save(self, directory: str | Path) -> None:
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        self.train.to_parquet(directory / "train.parquet")
+        self.holdout.to_parquet(directory / "holdout.parquet")
+        self.vocab.save(directory / "vocab")
+        pd.Series(self.user_activity, name="fit_interactions").to_frame().to_parquet(
+            directory / "user_activity.parquet"
         )
 
     @classmethod
-    def load(cls, processed_dir: str | Path) -> UnifiedSplits:
-        processed_dir = Path(processed_dir)
-        activity = pd.read_parquet(processed_dir / "user_activity.parquet")["train_interactions"]
+    def load(cls, directory: str | Path) -> UnifiedSplits:
+        directory = Path(directory)
+        activity = pd.read_parquet(directory / "user_activity.parquet")["fit_interactions"]
         return cls(
-            train=pd.read_parquet(processed_dir / "train.parquet"),
-            val=pd.read_parquet(processed_dir / "val.parquet"),
-            test=pd.read_parquet(processed_dir / "test.parquet"),
-            vocab=Vocab.load(processed_dir / "vocab"),
+            train=pd.read_parquet(directory / "train.parquet"),
+            holdout=pd.read_parquet(directory / "holdout.parquet"),
+            vocab=Vocab.load(directory / "vocab"),
             user_activity={int(k): int(v) for k, v in activity.items()},
         )
 
 
-def _assign_temporal_split(
-    sessions: pd.DataFrame, val_fraction: float, test_fraction: float
-) -> pd.DataFrame:
-    """Label each session train/val/test by global ``last_ts`` quantile cutoffs."""
-    sessions = sessions.sort_values("last_ts", kind="stable").reset_index(drop=True)
-    val_cut = sessions["last_ts"].quantile(1.0 - val_fraction - test_fraction)
-    test_cut = sessions["last_ts"].quantile(1.0 - test_fraction)
-    split = np.where(
-        sessions["last_ts"] <= val_cut,
-        "train",
-        np.where(sessions["last_ts"] <= test_cut, "val", "test"),
+def cut_at_last_new_item(seq: list[int]) -> list[int]:
+    """Return the session up to and including its last first-time item, or [] if there is none.
+
+    Seen items are masked at evaluation, so a target the user has already opened in this session
+    could not be hit by any model. The last *new* item is the target instead.
+    """
+    seen: set[int] = set()
+    last_new = 0
+    for pos, item in enumerate(seq):
+        if item not in seen:
+            seen.add(item)
+            last_new = pos
+    return list(seq[: last_new + 1]) if last_new > 0 else []
+
+
+def categories_as_of(categories: pd.DataFrame, ts: float) -> dict[int, int]:
+    """``item_id -> category_id`` using only property records made at or before ``ts``."""
+    known = categories[categories["ts"] <= ts].sort_values("ts", kind="stable")
+    known = known.drop_duplicates("item_id", keep="last")
+    return dict(zip(known["item_id"].tolist(), known["category_id"].tolist(), strict=True))
+
+
+def _build_fold(
+    fit: pd.DataFrame,
+    holdout: pd.DataFrame,
+    categories: dict[int, int],
+    min_item_freq: int,
+    top_n_items: int | None,
+) -> UnifiedSplits:
+    counts: Counter = Counter()
+    for seq in fit["item_seq"]:
+        counts.update(seq)
+    kept = {i for i, c in counts.items() if c >= min_item_freq}
+    if top_n_items is not None:
+        kept = set(sorted(kept, key=lambda i: (-counts[i], i))[:top_n_items])
+    if not kept:
+        raise ValueError("No items left after frequency filtering; lower min_item_freq.")
+
+    def encode(df: pd.DataFrame, vocab: Vocab, is_holdout: bool) -> pd.DataFrame:
+        df = df.copy()
+        seqs = [[i for i in map(vocab.encode, seq) if i != PAD_IDX] for seq in df["item_seq"]]
+        if is_holdout:
+            seqs = [cut_at_last_new_item(seq) for seq in seqs]
+        df["item_seq"] = seqs
+        df["cat_seq"] = [vocab.idx2category[seq].tolist() if seq else [] for seq in seqs]
+        df["length"] = [len(seq) for seq in seqs]
+        return df[df["length"] >= (2 if is_holdout else 1)][COLUMNS].reset_index(drop=True)
+
+    vocab = Vocab.build(
+        item_ids=np.array(sorted(kept)),
+        item_categories=categories,
+        train_counts={i: counts[i] for i in kept},
     )
-    sessions = sessions.copy()
-    sessions["split"] = split
-    return sessions
+    train = encode(fit, vocab, is_holdout=False)
+    activity: Counter = Counter()
+    for user, length in zip(train["user_id"], train["length"], strict=True):
+        activity[int(user)] += int(length)
+    return UnifiedSplits(
+        train=train,
+        holdout=encode(holdout, vocab, is_holdout=True),
+        vocab=vocab,
+        user_activity=dict(activity),
+        n_raw_holdout=int(sum(len(set(seq)) > 1 for seq in holdout["item_seq"])),
+    )
 
 
-def build_unified_splits(
+def build_folds(
     sessions: pd.DataFrame,
-    item_categories: dict[int, int],
+    categories: pd.DataFrame,
     *,
     val_fraction: float = 0.10,
     test_fraction: float = 0.10,
     min_item_freq: int = 5,
-    min_session_len: int = 2,
     top_n_items: int | None = None,
-) -> UnifiedSplits:
-    """Build the frozen split artifact from sessionized (raw-id) data.
+) -> dict[str, UnifiedSplits]:
+    """Build the ``tune`` and ``final`` folds from sessionized raw-id data.
 
-    Steps: temporal split -> vocabulary from *train only* (p-core + optional top-N) ->
-    encode every session -> drop out-of-vocab items and too-short sessions.
+    ``categories`` has one row per property record: ``[item_id, ts, category_id]``. Sessions that
+    are running at the moment of a cut are not used as held-out sessions.
     """
-    sessions = _assign_temporal_split(sessions, val_fraction, test_fraction)
-    train_mask = sessions["split"] == "train"
-
-    # Item frequencies from TRAIN sessions only (no leakage into the vocabulary).
-    train_counts: Counter = Counter()
-    for seq in sessions.loc[train_mask, "item_seq"]:
-        train_counts.update(int(i) for i in seq)
-
-    kept = {i for i, c in train_counts.items() if c >= min_item_freq}
-    if top_n_items is not None:
-        kept = set(sorted(kept, key=lambda i: (-train_counts[i], i))[:top_n_items])
-    if not kept:
-        raise ValueError("No items survived p-core filtering; lower min_item_freq.")
-
-    vocab = Vocab.build(
-        item_ids=np.array(sorted(kept)),
-        item_categories=item_categories,
-        train_counts={i: train_counts[i] for i in kept},
-    )
-
-    def _encode_row(seq: list) -> tuple[list[int], list[int]]:
-        idxs = [vocab.encode(i) for i in seq]
-        idxs = [i for i in idxs if i != PAD_IDX]  # drop out-of-vocab items, preserving order
-        cats = [int(vocab.idx2category[i]) for i in idxs]
-        return idxs, cats
-
-    encoded = sessions["item_seq"].map(_encode_row)
-    sessions = sessions.copy()
-    sessions["item_seq"] = encoded.map(lambda t: t[0])
-    sessions["cat_seq"] = encoded.map(lambda t: t[1])
-    sessions["length"] = sessions["item_seq"].map(len)
-    sessions = sessions[sessions["length"] >= min_session_len].reset_index(drop=True)
-
-    # user_activity = number of encoded train interactions per user (drives cold-start slices).
-    activity: Counter = Counter()
-    for _, row in sessions[sessions["split"] == "train"].iterrows():
-        activity[int(row["user_id"])] += int(row["length"])
-
-    cols = ["session_id", "user_id", "item_seq", "cat_seq", "length", "last_ts"]
-    return UnifiedSplits(
-        train=sessions[sessions["split"] == "train"][cols].reset_index(drop=True),
-        val=sessions[sessions["split"] == "val"][cols].reset_index(drop=True),
-        test=sessions[sessions["split"] == "test"][cols].reset_index(drop=True),
-        vocab=vocab,
-        user_activity=dict(activity),
-    )
+    sessions = sessions.sort_values("last_ts", kind="stable").reset_index(drop=True)
+    last, start = sessions["last_ts"], sessions["start_ts"]
+    val_cut = last.quantile(1.0 - val_fraction - test_fraction)
+    test_cut = last.quantile(1.0 - test_fraction)
+    folds = {}
+    for name, cut, end in (("tune", val_cut, test_cut), ("final", test_cut, last.max())):
+        folds[name] = _build_fold(
+            fit=sessions[last <= cut],
+            holdout=sessions[(start > cut) & (last <= end)],
+            categories=categories_as_of(categories, cut),
+            min_item_freq=min_item_freq,
+            top_n_items=top_n_items,
+        )
+    return folds
