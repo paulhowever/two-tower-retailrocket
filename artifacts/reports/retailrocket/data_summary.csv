@@ -1,0 +1,20 @@
+quantity,value
+events,2756101
+visitors,1407580
+items,235061
+sessions with 2+ events,382780
+share of them ending on an item already seen,0.478
+tune: fit sessions,277037
+tune: fit period ends,2015-08-18
+tune: catalogue items,42777
+tune: held-out sessions before the catalogue filter,25511
+tune: held-out sessions,18225
+tune: held-out visitors,15861
+tune: held-out period ends,2015-09-02
+final: fit sessions,313449
+final: fit period ends,2015-09-02
+final: catalogue items,46318
+final: held-out sessions before the catalogue filter,26248
+final: held-out sessions,18856
+final: held-out visitors,16458
+final: held-out period ends,2015-09-18

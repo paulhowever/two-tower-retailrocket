@@ -7,7 +7,7 @@ from omegaconf import OmegaConf
 from twotower.baselines import BASELINES
 from twotower.eval.bootstrap import interval, user_bootstrap
 from twotower.eval.protocol import EvaluationProtocol
-from twotower.eval.report import comparison_tables, slice_table
+from twotower.eval.report import comparison_tables, overlap_table, slice_table
 from twotower.eval.slicing import build_slices
 
 
@@ -44,8 +44,11 @@ def test_report_tables(mini_splits, protocol, lists, eval_cfg):
     # the row of a seeded model is the mean over its seeds
     assert np.isclose(recall["two_tower"], (recall["popularity"] + recall["covisitation"]) / 2)
     assert seeds["seed"].tolist() == [1, 2]
-    own = intervals.loc["covisitation"]
-    assert (own[["minus covisitation", "difference low", "difference high"]] == 0).all().all()
+    own = intervals.loc["two_tower"]
+    assert (own[["two_tower minus model", "difference low", "difference high"]] == 0).all().all()
+    row = intervals.set_index("metric", append=True).loc[("popularity", "recall@100")]
+    assert np.isclose(row["two_tower minus model"], recall["two_tower"] - recall["popularity"])
+    assert np.allclose(overlap_table(per_session, cfg).sum(axis=1), 1)
     assert (intervals["low"] <= intervals["value"]).all()
     assert (intervals["value"] <= intervals["high"]).all()
 

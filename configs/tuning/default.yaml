@@ -7,8 +7,8 @@ baselines: # full grid per baseline
     popularity_exponent: [0.0, 0.25, 0.5]
   als:
     factors: [64, 128, 256]
-    regularization: [0.01, 0.1]
-    alpha: [1.0, 10.0]
+    regularization: [0.1] # 0.01 made no visible difference with 64 factors
+    alpha: [10.0, 100.0, 300.0, 1000.0, 3000.0]
 
 # Stage 1: every entry is trained. Stage 2: every entry changes the stage-1 winner.
 two_tower:

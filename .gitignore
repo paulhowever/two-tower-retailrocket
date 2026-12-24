@@ -2,7 +2,13 @@
 /data/raw/
 /data/interim/
 /data/processed/
-/artifacts/
+/artifacts/*
+!/artifacts/reports/
+/artifacts/reports/*
+!/artifacts/reports/retailrocket/
+/artifacts/reports/retailrocket/*
+!/artifacts/reports/retailrocket/*.csv
+!/artifacts/reports/retailrocket/comparison.md
 !**/.gitkeep
 
 # Python

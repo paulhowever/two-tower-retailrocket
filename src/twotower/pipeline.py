@@ -24,7 +24,7 @@ from twotower.data.sessionize import sessionize
 from twotower.data.splits import UnifiedSplits, build_folds
 from twotower.data.synthetic import generate_events
 from twotower.eval.protocol import EvaluationProtocol
-from twotower.eval.report import comparison_tables, slice_table, write_table
+from twotower.eval.report import comparison_tables, overlap_table, slice_table, write_table
 from twotower.eval.slicing import build_slices
 from twotower.index.build import build_item_index
 from twotower.index.faiss_index import FaissIndex
@@ -274,6 +274,7 @@ def evaluate(cfg) -> None:
     write_table(intervals, out / "intervals.csv")
     write_table(seeds, out / "seeds.csv")
     write_table(slices, out / "slices.csv")
+    write_table(overlap_table(per_session, cfg), out / "overlap.csv")
     np.savez_compressed(
         out / "lists.npz",
         targets=protocol.eval_set.targets,

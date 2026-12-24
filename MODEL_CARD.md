@@ -1,49 +1,29 @@
-# Model Card — Two-Tower Session Retriever
+# Model card: two-tower session retriever
 
-## Model details
+- **Task:** 100 candidate items for the next new item of a shopping session.
+- **Query tower:** encoder over the last 20 items of the session (item and category embeddings) and an
+  MLP head. **Item tower:** the same embeddings and its own MLP head. The score is the cosine.
+- **Chosen configuration, number of epochs and everything else tried:**
+  [results](docs/results.md#what-was-tried-on-the-tuning-fold).
+- **Training data:** RetailRocket sessions up to 2 September 2015. Licence of the data:
+  CC BY-NC-SA 4.0. Trained weights are not published.
 
-- **Type:** two-tower (bi-encoder) retrieval model for session-based product recommendation.
-- **Query tower:** session encoder (`mean` / `attention` / `gru` / `sasrec`) over item + category
-  embeddings, MLP head, L2-normalized.
-- **Item tower:** item + category embedding, MLP head, L2-normalized. Shares the item-embedding table
-  with the query tower.
-- **Scoring:** temperature-scaled cosine similarity; retrieval via FAISS inner-product index.
-- **Training:** in-batch sampled-softmax cross-entropy + logQ correction + Mixed Negative Sampling.
-- **Version:** 0.1.0 · **License:** MIT.
+## Quality on the test period
 
-## Intended use
+<!-- generated: headline -->
+<!-- end -->
 
-- **In scope:** candidate generation (retrieval) for e-commerce session recommendation; offline
-  experimentation and as a baseline/component in a larger ranking stack.
-- **Out of scope:** final ranking without a downstream ranker; high-stakes or fairness-sensitive
-  decisioning; domains without session structure.
+## Use
 
-## Training data
+For experiments with candidate generation and as an example of an evaluation. Not for ranking the
+final list, and not for a shop as it is: it was trained on one shop's data of 2015 and never tried on
+users.
 
-- [RetailRocket](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset): ~2.76M
-  view/cart/transaction events, item category tree, 4.5 months.
-- Sessionized on 30-minute gaps; global temporal split (see [methodology](docs/methodology.md)); item
-  properties beyond category are hashed in the source data.
+## Limits
 
-## Evaluation
-
-- Full-catalog ranking, seen items masked. Metrics: Recall@K, Precision@K, NDCG@K, MAP@K, MRR@K plus
-  coverage, Gini, novelty, intra-list diversity, ARP. Sliced by user activity and category
-  popularity. See [`docs/results.md`](docs/results.md).
-
-## Limitations & ethical considerations
-
-- **Cold start:** items/users with little training signal are served worse; the item tower's use of
-  category partially mitigates cold items but hashed properties cap content richness.
-- **Popularity bias:** like most retrieval models it can over-expose head items; we *measure*
-  amplification (Gini/ARP vs. catalog).
-- **Diversity:** retrieval optimized purely for Recall can reduce list diversity; intra-list
-  diversity is tracked and a diversity re-rank is a documented next step.
-- **Data provenance:** RetailRocket is anonymized behavioral data; no PII is used. Behavioral
-  recommenders can create feedback loops.
-
-## How to reproduce
-
-```bash
-make setup && make data && make baselines && make train && make index && make eval
-```
+- It knows only items with at least 5 events before the cut. For a new item it has no embedding.
+- A session of unknown items gets no answer from the service.
+- It shows some items far more often than others; coverage and Gini are in
+  [results](docs/results.md#test-period).
+- Response time was not measured.
+- Visitors are anonymous ids in the source data; no personal data is used.

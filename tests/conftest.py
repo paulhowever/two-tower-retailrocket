@@ -34,7 +34,7 @@ def eval_cfg():
             "k_values": [10, 100],
             "primary_k_recall": 100,
             "primary_k_ndcg": 10,
-            "reference_model": "covisitation",
+            "reference_model": "two_tower",
             "bootstrap_resamples": 50,
             "slices": {
                 "context_items": {"1": [1, 1], "2+": [2, 10**6]},

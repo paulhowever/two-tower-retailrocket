@@ -1,47 +1,57 @@
 # Methodology
 
-## Problem
+## Question
 
-Retrieve a small set of candidate products a user is likely to interact with next, given the
-**history and context of their current session**. This is the *candidate generation* (retrieval)
-stage of a recommender — optimized for high Recall@100 rather than final ranking precision.
+Given the items a visitor has opened in a session, which new item will they open last? This is the
+candidate-generation stage of a recommender: 100 items out of the whole catalogue. Does a learned
+two-tower model find the target more often than counting which items are opened together?
 
-## Hypothesis
+## Data
 
-A learned **two-tower bi-encoder** that encodes the whole session (order + context) into a dense
-query vector will retrieve better candidates than a **co-visitation** session baseline, because it
-generalizes across items via a shared embedding space instead of relying only on observed item-item
-co-occurrence.
+[RetailRocket](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset): views, add-to-cart
+events and transactions of one shop from May to September 2015. A visitor's stream is cut into
+sessions at gaps longer than 30 minutes; a session keeps its last 50 events. Sizes are in
+[results.md](results.md#data), folds and task in [evaluation_protocol.md](evaluation_protocol.md).
 
-## Data & splitting
+Of the item properties only the category is used. The others are hashed values and were not tried.
 
-- **Dataset:** [RetailRocket](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset) —
-  ~2.76M events (view / add-to-cart / transaction), item category tree, 4.5 months.
-- **Sessionization:** a visitor's event stream is cut on 30-minute inactivity gaps
-  (`src/twotower/data/sessionize.py`).
-- **Split:** a **global temporal split** on a wall-clock cutoff (most recent 10% of sessions →
-  test, preceding 10% → validation), *not* per-user leave-one-out. Per-user LOO leaks the future
-  and inflates sequential metrics; a global temporal split is the current best practice
-  ([Kucharuk et al., "Time to Split", RecSys'25](https://arxiv.org/abs/2507.16289)).
-- **Unified splits:** the split is frozen into one [`UnifiedSplits`](../src/twotower/data/splits.py)
-  artifact loaded identically by every model. This is what makes the offline comparison fair.
-- **Preprocessing:** p-core filtering (drop items with < `min_item_freq` train interactions),
-  optional top-N item cap to keep training laptop-tractable.
+## Baselines
 
-## Model & training
+All three are tuned on the same fold and by the same metric as the two-tower model. Lists that come
+out short are filled up with popular items.
 
-- **Two towers, shared item-embedding table, separate MLP heads.** The query tower runs a swappable
-  session encoder (`mean` / `attention` / `gru` / `sasrec`); the item tower embeds a single
-  candidate. Outputs are L2-normalized and scored by temperature-scaled cosine similarity.
-- **Loss:** in-batch **sampled-softmax cross-entropy** with **logQ correction** (debiases popular
-  in-batch negatives; Yi et al., RecSys 2019) and **Mixed Negative Sampling** (adds uniform catalog
-  negatives). Accidental in-batch hits are masked.
-- **Retrieval:** the item tower is precomputed into a FAISS index (`normalize_L2` + inner product);
-  only the query tower runs online.
+- **Popularity**: items by number of events, over all days or only the last ones.
+- **Co-visitation**: two items of one session at distance `d` add `1 / d` to their pair weight. A
+  candidate's score is the sum of its weights with the last items of the context, the n-th from the
+  end counting `1 / n`.
+- **ALS** (Hu et al., 2008, [`implicit`](https://github.com/benfred/implicit)): sessions as users.
+  A held-out session is folded in from its context.
 
-## Evaluation
+## Two-tower model
 
-Full-catalog ranking (no sampled metrics — those are provably inconsistent, Krichene & Rendle
-KDD'20), seen items masked. We report Recall@K, Precision@K, NDCG@K, MAP@K, MRR@K and beyond-accuracy
-metrics (coverage, Gini, novelty, intra-list diversity, ARP), sliced by user activity and category
-popularity. See [`evaluation_protocol.md`](evaluation_protocol.md).
+- The query tower encodes the last 20 items of the context (item and category embeddings) with one
+  of four encoders: mean, attention pooling, GRU, SASRec-style transformer. The item tower encodes a
+  candidate. Both share the embedding tables and have their own MLP head.
+- Training pairs are built like the evaluation: every item that is new to its session is a target,
+  the items before it are the context.
+- Loss: sampled softmax over the in-batch targets plus uniformly drawn catalogue items (mixed
+  negative sampling). The logQ correction (Yi et al., RecSys 2019) uses the probability of an item
+  under this mixture, not only its in-batch frequency.
+- Tuning has two stages: the encoders with fixed loss settings, then single changes to the winner.
+  The best epoch of the winner is kept as the number of epochs for the refit on 90% of the sessions.
+
+This is a small search. A wider one could find a better two-tower model; what was tried is in
+[results.md](results.md#what-was-tried-on-the-tuning-fold).
+
+## What was wrong in the first version
+
+The code was written in July 2026 and run only on synthetic data. The first run on RetailRocket in
+December 2026 needed these corrections:
+
+- The target could be an item of the context, which is masked: a guaranteed miss.
+- The option "retrain on train + validation" existed in the config but not in the code.
+- Categories were taken from the whole period, including records made after the cut.
+- The logQ correction ignored that half of the candidates are drawn uniformly.
+- Baselines had fixed parameters, and co-visitation lists could be shorter than 100.
+- The per-epoch check used the first 5000 validation sessions, i.e. the earliest days.
+- An index built from older weights could be used with a newer model without a warning.

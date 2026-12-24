@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 RUN := uv run --no-sync
 
-.PHONY: help setup data baselines tune train index eval docs error-analysis serve test lint format smoke docker-build clean
+.PHONY: help setup data baselines tune train index eval docs notebooks serve test lint format smoke docker-build clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -34,8 +34,9 @@ eval: ## Score every model once on the test period, write the report tables, ref
 docs: ## Rewrite the generated blocks of README.md and docs/results.md from the report tables
 	$(RUN) python scripts/render_docs.py
 
-error-analysis: ## Execute the error-analysis notebook (cold start / skew / diversity)
-	$(RUN) papermill notebooks/02_error_analysis.ipynb artifacts/reports/02_error_analysis.out.ipynb
+notebooks: ## Execute both notebooks into artifacts/ (needs `make eval`)
+	$(RUN) papermill --cwd notebooks notebooks/01_eda.ipynb artifacts/01_eda.out.ipynb
+	$(RUN) papermill --cwd notebooks notebooks/02_error_analysis.ipynb artifacts/02_error_analysis.out.ipynb
 
 serve: ## Export the query tower and launch the FastAPI retrieval service
 	$(RUN) python scripts/export_serving.py

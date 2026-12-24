@@ -49,7 +49,7 @@ def comparison_tables(protocol: EvaluationProtocol, lists: dict[str, list[np.nda
         )
         for column, name in enumerate(lists):
             low, high = interval(samples[:, column])
-            diff_low, diff_high = interval(samples[:, column] - samples[:, ref])
+            diff_low, diff_high = interval(samples[:, ref] - samples[:, column])
             interval_rows.append(
                 {
                     "model": name,
@@ -57,7 +57,7 @@ def comparison_tables(protocol: EvaluationProtocol, lists: dict[str, list[np.nda
                     "value": values[:, column].mean(),
                     "low": low,
                     "high": high,
-                    f"minus {reference}": values[:, column].mean() - values[:, ref].mean(),
+                    f"{reference} minus model": values[:, ref].mean() - values[:, column].mean(),
                     "difference low": diff_low,
                     "difference high": diff_high,
                 }
@@ -78,3 +78,26 @@ def slice_table(per_session: dict[str, pd.DataFrame], slices: dict, cfg) -> pd.D
                 row[model] = float(scores[recall][mask].mean()) if mask.any() else np.nan
             rows.append(row)
     return pd.DataFrame(rows).set_index("grouping")
+
+
+def overlap_table(per_session: dict[str, pd.DataFrame], cfg) -> pd.DataFrame:
+    """Shares of sessions found by the two-tower model and by each other model.
+
+    With several seeds the two-tower model counts as finding a target when most seeds do.
+    """
+    found = {
+        name: scores[f"recall@{cfg.eval.primary_k_recall}"].to_numpy() > 0.5
+        for name, scores in per_session.items()
+    }
+    ours = found.pop("two_tower")
+    rows = [
+        {
+            "model": name,
+            "both": float((ours & theirs).mean()),
+            "only two_tower": float((ours & ~theirs).mean()),
+            "only this model": float((~ours & theirs).mean()),
+            "neither": float((~ours & ~theirs).mean()),
+        }
+        for name, theirs in found.items()
+    ]
+    return pd.DataFrame(rows).set_index("model")

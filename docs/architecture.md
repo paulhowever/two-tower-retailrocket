@@ -24,15 +24,12 @@
                       + logQ correction + Mixed Negative Sampling
 ```
 
-Design choices and why:
-
-- **Shared item-embedding table, separate MLP heads.** Ties both towers to one semantic space and
-  helps colder items; the heads stay separate because query and item distributions differ.
-- **Swappable session encoder** (`configs/model/*.yaml`) — the single knob that turns the query
-  tower from an order-agnostic mean-pool baseline into a SASRec-style transformer. Padding is masked
-  in every encoder.
-- **L2-norm + temperature.** Retrieval quality is materially better with normalized embeddings and a
-  tuned temperature; scoring is then plain cosine.
+- **One embedding table, two MLP heads.** Items of the context and candidates share item and category
+  embeddings; the heads differ because a session and an item are different things.
+- **The encoder is a config** (`configs/model/*.yaml`): from an order-agnostic mean to a small
+  transformer. Padding is masked in all of them.
+- **L2-normalized outputs and a temperature.** The score is a cosine, so an inner-product index
+  returns the same order as the model.
 
 ## Offline vs. online split
 
@@ -41,19 +38,19 @@ OFFLINE (batch)                              ONLINE (per request)
 ─────────────────                            ─────────────────────
 item tower ─► embed whole catalog            session ─► query tower ─► q
           ─► FAISS index (normalize+IP)      q ─► FAISS top-K search ─► candidates
-          ─► artifacts/index/…               (only the query tower runs online)
+          ─► artifacts/model/…               (only the query tower runs online)
 ```
 
-This is the entire point of a two-tower model: the expensive item side is precomputed into an ANN
-index, so serving is one query-tower forward pass plus a vector search. The FastAPI service in
-`src/twotower/serving/` implements exactly this path; `configs/index/*.yaml` switches the index
-between exact `Flat` and ANN (`IVF`, `HNSW`) via the FAISS index factory.
+The item side is computed once, so answering a request takes one pass of the query tower and one index
+search. The FastAPI service in `src/twotower/serving/` does this. All reported numbers use the exact
+`Flat` index; `configs/index/` also has `IVF` and `HNSW`. Their recall and the latency of the service
+were not measured.
 
 ## Code map
 
 | Concern | Module |
 |---|---|
-| Data → sessions → unified splits | `src/twotower/data/` |
+| Data → sessions → folds | `src/twotower/data/` |
 | Model (embeddings, encoders, towers) | `src/twotower/models/` |
 | Training (loss, logQ, MNS, loop) | `src/twotower/training/` |
 | Index + retrieval | `src/twotower/index/` |

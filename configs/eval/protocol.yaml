@@ -2,7 +2,7 @@
 k_values: [10, 20, 50, 100]
 primary_k_recall: 100 # every choice on the tuning fold is made by this Recall@K
 primary_k_ndcg: 10
-reference_model: covisitation # differences are measured against this model
+reference_model: two_tower # paired differences are this model minus each other model
 bootstrap_resamples: 1000
 
 # Limits [lo, hi] of the error-analysis slices.

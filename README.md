@@ -1,94 +1,81 @@
-# Two-Tower Retrieval — session-based product recommendation
+# Two-tower retrieval on RetailRocket
 
-[![CI](https://github.com/paulhowever/two-tower-retailrocket/actions/workflows/ci.yml/badge.svg)](https://github.com/paulhowever/two-tower-retailrocket/actions/workflows/ci.yml)
-![python](https://img.shields.io/badge/python-3.12-blue)
-![license](https://img.shields.io/badge/license-MIT-green)
-[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen)](.pre-commit-config.yaml)
+![python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
+![license](https://img.shields.io/badge/code-MIT-green)
 
-A personal project: does a learned **two-tower (bi-encoder)** retrieval model find the next item of a
-shopping session better than simple baselines? Data:
-[RetailRocket](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset).
+A visitor has opened a few items of an online shop. Which new item will they open last in this
+session? The task is to put it into a list of 100 out of the whole catalogue. Does a learned
+**two-tower model** (session encoder + item encoder + FAISS) do this better than counting which items
+are opened together?
 
-## Result
+RESULT_TEXT
 
-None yet. The code was first written in July 2026 and has only been run on synthetic data so far.
+<!-- generated: headline -->
+<!-- end -->
 
-Reproduce:
+Test period: the last 10% of sessions, scored once after all choices were made on earlier data. In
+brackets: 95% bootstrap intervals over visitors. All models rank the same catalogue for the same
+sessions. More: [results and error analysis](docs/results.md),
+[evaluation protocol](docs/evaluation_protocol.md).
+
+A personal project. Code first written in July 2026, first run on real data in December 2026.
+
+## What is inside
+
+- **Two-tower model** in PyTorch: mean, attention, GRU or SASRec-style session encoder, sampled
+  softmax with in-batch and uniform negatives and a logQ correction, exact FAISS search.
+- **Baselines** tuned on the same data by the same metric: popularity, item-to-item co-visitation,
+  ALS (`implicit`).
+- **One evaluation** for all of them: temporal folds, targets that are new to the session, paired
+  bootstrap over visitors, error analysis by slices.
+- A small FastAPI service that answers from an exported model. It is covered by tests; its speed was
+  not measured and it has never served real traffic.
+
+```
+context items ─► embeddings ─► session encoder ─► MLP ─► unit vector ─┐
+                    (shared)                                          ├─► cosine ─► top 100
+candidate item ─► embeddings ───────────────────► MLP ─► unit vector ─┘   (FAISS)
+```
+
+## Run it
+
+Needs [uv](https://docs.astral.sh/uv/). Without a Kaggle account, on a small synthetic set (about a
+minute on a laptop CPU; its numbers mean nothing):
+
+```bash
+make setup
+make smoke
+```
+
+On RetailRocket (needs a Kaggle API token, downloads 291 MB):
 
 ```bash
 make setup && make data && make baselines && make train && make index && make eval
 ```
 
-## Quickstart (no Kaggle account needed)
+`make train` first tunes the two-tower model on earlier data, then refits the chosen configuration
+with 3 seeds. `make eval` writes the CSV files in `artifacts/reports/retailrocket` and refreshes the
+tables on the pages; `tests/test_readme_numbers.py` checks that pages and files agree.
 
-The whole pipeline runs end-to-end on a **synthetic** dataset — useful for a first look, CI, and
-development:
+| Folder | Content |
+|---|---|
+| `src/twotower/data` | download, sessions, temporal folds, training pairs |
+| `src/twotower/models`, `training` | towers, encoders, loss, training loop |
+| `src/twotower/baselines.py` | popularity, co-visitation, ALS |
+| `src/twotower/index`, `eval`, `serving` | FAISS, evaluation, FastAPI service |
+| `configs` | Hydra configs, including everything that was tried (`tuning/default.yaml`) |
+| `docs` | [methodology](docs/methodology.md), [protocol](docs/evaluation_protocol.md), [architecture](docs/architecture.md), [results](docs/results.md) |
 
-```bash
-make setup     # editable install + pre-commit hooks
-make smoke     # prepare -> baselines -> train -> index -> evaluate on synthetic data
-```
+## Limits
 
-For the real dataset, place your Kaggle API token at `~/.kaggle/kaggle.json` and run `make data`
-(defaults to RetailRocket), then `make train`, `make index`, `make eval`.
+- Items with fewer than 5 events before the cut are not in the catalogue, so new items are not tested.
+- One shop, one test period of about two weeks, offline data only.
+- A small search over configurations: the list is in [results](docs/results.md#what-was-tried-on-the-tuning-fold).
+- Results on MPS or CUDA are not bit-for-bit repeatable, so a rerun will differ slightly.
 
-## Architecture
+## Data and licence
 
-```
-        session history + context                     candidate item
-        (item ids, categories)                      (item id, category)
-                 │                                         │
-        ┌────────▼────────┐                       ┌────────▼────────┐
-        │   Query tower   │   shared item         │   Item tower    │
-        │ encoder(mean/gru│◄──embedding table────►│  (MLP head)     │
-        │ /attn/sasrec)   │                       │                 │
-        │   + MLP head    │                       │                 │
-        └────────┬────────┘                       └────────┬────────┘
-             L2-norm                                    L2-norm
-                 │                                         │
-                 └──────────  cosine / τ  ─────────────────┘
-                             (sampled softmax + logQ + MNS)
-
-Serving:  item tower → FAISS index (offline)   |   query tower → ANN search (online)
-```
-
-See [`docs/architecture.md`](docs/architecture.md) for details.
-
-## What's in here
-
-```
-src/twotower/
-├── data/        # download, sessionize, unified temporal splits, datasets, negatives
-├── models/      # shared embeddings, session encoders, towers, two-tower model
-├── training/    # sampled-softmax + logQ loss, MNS, train loop, seeding, MLflow
-├── index/       # FAISS index (normalize + inner product), catalog build, retrieval
-├── eval/        # the reusable evaluation protocol: metrics, catalog metrics, slicing
-├── serving/     # FastAPI retrieval service + bundle export
-├── baselines.py # popularity + co-visitation baselines
-└── pipeline.py  # end-to-end orchestration used by scripts
-configs/         # Hydra config groups (data / model / training / loss / index / eval)
-scripts/         # thin Hydra entrypoints
-notebooks/       # EDA, error analysis
-docs/            # methodology, evaluation protocol, results
-tests/           # unit + integration tests (metrics, logQ, masking, FAISS recall, API)
-```
-
-## The evaluation protocol (headline)
-
-Every model — baselines and the two-tower alike — is scored through the same
-[`EvaluationProtocol`](src/twotower/eval/protocol.py) over one frozen
-[`UnifiedSplits`](src/twotower/data/splits.py) artifact. A model plugs in by producing a
-`RetrievalOutput` (top-K item lists over the test sessions); the protocol owns metrics, slicing and
-the comparison table. See [`docs/evaluation_protocol.md`](docs/evaluation_protocol.md).
-
-## Reproducibility
-
-- **Configuration:** Hydra config groups; override anything from the CLI or sweep with `-m`.
-- **Tracking:** MLflow in a local SQLite file, no account required.
-- **Seeding:** one `seed_everything` call.
-- **Serving:** `make serve` exports a bundle and launches FastAPI; `docker compose up` runs the
-  service + MLflow UI.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+The code is under the [MIT licence](LICENSE). The dataset is
+[RetailRocket on Kaggle](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset), licensed
+CC BY-NC-SA 4.0 (Kaggle dataset metadata, checked on 25.12.2026). Neither the data nor trained
+weights are in this repository, only tables of aggregate metrics.
