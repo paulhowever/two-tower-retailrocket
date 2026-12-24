@@ -12,7 +12,13 @@ baselines: # full grid per baseline
 
 # Stage 1: every entry is trained. Stage 2: every entry changes the stage-1 winner.
 two_tower:
-  defaults: { encoder: mean, logq_correction: true, mns_ratio: 1.0, temperature: 0.07, lr: 0.001 }
+  defaults:
+    encoder: mean
+    embedding_dim: 128
+    logq_correction: true
+    mns_ratio: 1.0
+    temperature: 0.07
+    lr: 0.001
   stage1:
     - { encoder: mean, logq_correction: false, mns_ratio: 0.0 }
     - { encoder: mean }
@@ -25,3 +31,4 @@ two_tower:
     - { temperature: 0.05 }
     - { temperature: 0.1 }
     - { lr: 0.003 }
+    - { embedding_dim: 256 }

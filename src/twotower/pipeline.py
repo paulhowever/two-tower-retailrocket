@@ -154,6 +154,7 @@ def tune_baselines(cfg) -> None:
 def _two_tower_configs(cfg, choice: dict):
     """Model, training and loss configs for one entry of the tuning list."""
     model_cfg = OmegaConf.load(MODEL_CONFIGS / f"{choice['encoder']}.yaml")
+    model_cfg.embedding_dim = choice["embedding_dim"]
     training_cfg = OmegaConf.merge(cfg.training, {"lr": choice["lr"]})
     keys = ("temperature", "logq_correction", "mns_ratio")
     return model_cfg, training_cfg, OmegaConf.create({k: choice[k] for k in keys})
