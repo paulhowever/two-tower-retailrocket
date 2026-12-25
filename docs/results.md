@@ -54,6 +54,10 @@ ALS:
 <!-- generated: tuning als -->
 <!-- end -->
 
+The best ALS value has the most factors that were tried, so it sits on the edge of the grid. Going from
+256 to 512 factors moved the best Recall@100 from 0.7449 to 0.7473, so more factors might add a little;
+they were not tried. The best learning rate of the two-tower model is also the highest one tried.
+
 Popularity:
 
 <!-- generated: tuning popularity -->
