@@ -46,3 +46,5 @@ runs:
   - { name: inner-product, group: H, base: input-dropout, change: { cosine: false, temperature: 1.0 } }
   - { name: dropout+full-softmax, group: D, base: input-dropout, change: { full_catalogue: true, batch_size: 1024 } }
   - { name: als-start, group: E, base: input-dropout, change: { item_init: als } }
+  # the two changes that helped, together
+  - { name: dropout-0.4+full-softmax, group: D, base: dropout+full-softmax, change: { input_dropout: 0.4 } }
