@@ -20,9 +20,15 @@ from omegaconf import OmegaConf
 
 from twotower.baselines import BASELINES
 from twotower.data.download import ensure_retailrocket, load_events, load_item_categories
+from twotower.data.features import (
+    ItemFeatures,
+    build_item_features,
+    properties_as_of,
+    read_property_chunks,
+)
 from twotower.data.sessionize import sessionize
 from twotower.data.splits import UnifiedSplits, build_folds
-from twotower.data.synthetic import generate_events
+from twotower.data.synthetic import generate_events, generate_properties
 from twotower.eval.protocol import EvaluationProtocol
 from twotower.eval.report import (
     comparison_tables,
@@ -53,6 +59,11 @@ def model_dir(cfg, seed: int) -> Path:
 
 def reports_dir(cfg) -> Path:
     return Path(cfg.paths.reports_dir) / cfg.data.name
+
+
+def v2_reports_dir(cfg) -> Path:
+    """Tables of version 2; the folder without a suffix keeps the first test reading."""
+    return Path(cfg.paths.reports_dir) / f"{cfg.data.name}_v2"
 
 
 def _selected_path(cfg, family: str) -> Path:
@@ -157,13 +168,69 @@ def tune_baselines(cfg) -> None:
         _save_selected(cfg, name, tried[_record_choices(cfg, name, rows)])
 
 
-def _two_tower_configs(cfg, choice: dict):
-    """Model, training and loss configs for one entry of the tuning list."""
+# settings of a two-tower run by the config they belong to; the encoder picks the model file
+MODEL_KEYS = ("embedding_dim", "category_dim", "content_dim", "head", "last_item_skip")
+MODEL_KEYS += ("mlp_hidden", "gru_hidden", "dropout", "input_dropout")
+TRAINING_KEYS = ("lr", "batch_size", "epochs", "warmup_steps", "weight_decay", "both_directions")
+TRAINING_KEYS += ("early_stopping_patience",)
+LOSS_KEYS = ("temperature", "logq_correction", "mns_ratio", "full_catalogue")
+
+
+def split_choice(cfg, choice: dict):
+    """Model, training and loss configs for one set of settings; missing ones keep defaults."""
+
+    def pick(keys):
+        return {key: choice[key] for key in keys if choice.get(key) is not None}
+
     model_cfg = OmegaConf.load(MODEL_CONFIGS / f"{choice['encoder']}.yaml")
-    model_cfg.embedding_dim = choice["embedding_dim"]
-    training_cfg = OmegaConf.merge(cfg.training, {"lr": choice["lr"]})
-    keys = ("temperature", "logq_correction", "mns_ratio")
-    return model_cfg, training_cfg, OmegaConf.create({k: choice[k] for k in keys})
+    return (
+        OmegaConf.merge(model_cfg, pick(MODEL_KEYS)),
+        OmegaConf.merge(
+            OmegaConf.create(OmegaConf.to_container(cfg.training)), pick(TRAINING_KEYS)
+        ),
+        OmegaConf.create(pick(LOSS_KEYS)),
+    )
+
+
+def training_inputs(cfg, fold: str, splits: UnifiedSplits, choice: dict) -> dict:
+    """Item content and starting vectors for a run, both from the fit part of ``fold`` only."""
+    inputs = {}
+    if choice.get("content_dim"):
+        inputs["features"] = fold_features(cfg, fold, splits)
+    if choice.get("item_init") == "als":
+        inputs["item_init"] = als_item_vectors(cfg, fold, splits, choice["embedding_dim"])
+    return inputs
+
+
+def fold_features(cfg, fold: str, splits: UnifiedSplits) -> ItemFeatures:
+    """Item content as of the last fit event of the fold; built once, then read from disk."""
+    path = fold_dir(cfg, fold) / "item_features.npz"
+    if not path.exists():
+        if cfg.data.source == "synthetic":
+            keys = ("n_items", "n_categories", "n_users", "avg_sessions_per_user", "zipf_alpha")
+            keys += ("category_stickiness", "horizon_days")
+            _, categories = generate_events(**{k: cfg.data[k] for k in keys}, seed=cfg.seed)
+            records, tree = generate_properties(categories)
+            chunks = [records]
+        else:
+            chunks = read_property_chunks(cfg.paths.raw_dir)
+            tree = pd.read_csv(Path(cfg.paths.raw_dir) / "category_tree.csv")
+        cut = int(splits.train["last_ts"].max())
+        latest = properties_as_of(chunks, set(splits.vocab.item2idx), cut)
+        build_item_features(latest, tree, splits.vocab, cfg.data.content_size).save(path)
+    return ItemFeatures.load(path)
+
+
+def als_item_vectors(cfg, fold: str, splits: UnifiedSplits, factors: int) -> np.ndarray:
+    """ALS item factors fitted on the fit part of the fold, scaled like a random start."""
+    params = {k: v for k, v in load_selected(cfg, "als").items() if k != "factors"}
+    path = fold_dir(cfg, fold) / f"als_items_{factors}.npy"
+    if not path.exists():
+        model = BASELINES["als"]().fit(splits, factors=factors, **params).model
+        vectors = np.zeros((splits.vocab.n_items, factors), dtype=np.float32)
+        vectors[1:] = model.item_factors
+        np.save(path, vectors * (cfg.data.init_std / vectors[1:].std()))
+    return np.load(path)
 
 
 def tune_two_tower(cfg) -> None:
@@ -184,7 +251,7 @@ def tune_two_tower(cfg) -> None:
         started = time.perf_counter()
         _, history = train_two_tower(
             splits,
-            *_two_tower_configs(cfg, choice),
+            *split_choice(cfg, choice),
             seed=cfg.seed,
             device=device,
             validate=validate,
@@ -214,7 +281,7 @@ def train_final(cfg) -> None:
     device = resolve_device(cfg.device)
     splits = UnifiedSplits.load(fold_dir(cfg, "final"))
     choice = load_selected(cfg, "two_tower")
-    configs = _two_tower_configs(cfg, choice)
+    configs = split_choice(cfg, choice)
     for seed in cfg.final_seeds:
         print(f"[train] seed {seed} {choice}", flush=True)
         model, _ = train_two_tower(

@@ -86,3 +86,25 @@ def generate_events(
         {"item_id": list(cat_map), "ts": 0, "category_id": list(cat_map.values())}
     )
     return events, categories
+
+
+def generate_properties(categories: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Property records and a category tree in the format of the RetailRocket files."""
+    category = categories["category_id"]
+    leaf = pd.DataFrame(
+        {
+            "timestamp": 0,
+            "itemid": categories["item_id"],
+            "property": "categoryid",
+            "value": category.astype(str),
+        }
+    )
+    text = [
+        f"{c} {100 + c % 7} {200 + i % 11}" for c, i in zip(category, leaf["itemid"], strict=True)
+    ]
+    words = leaf.assign(property="888", value=text)
+    leaves = sorted(category.unique())
+    parents = [1000 + c // 5 for c in leaves]
+    roots = sorted(set(parents))
+    tree = pd.DataFrame({"categoryid": leaves + roots, "parentid": parents + [None] * len(roots)})
+    return pd.concat([leaf, words], ignore_index=True), tree

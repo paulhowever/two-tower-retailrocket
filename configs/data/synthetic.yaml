@@ -19,3 +19,7 @@ min_item_freq: 3
 val_fraction: 0.10
 test_fraction: 0.10
 top_n_items: null
+
+# item content of version 2
+content_size: 16 # numbers per item after the SVD of the property words
+init_std: 0.02 # spread of ALS vectors used as a start, the same as of a random start

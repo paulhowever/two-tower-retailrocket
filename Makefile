@@ -43,11 +43,12 @@ serve: ## Export the query tower and launch the FastAPI retrieval service
 	$(RUN) python scripts/export_serving.py
 	$(RUN) uvicorn twotower.serving.app:app --host 127.0.0.1 --port 8000
 
-SMOKE := data=synthetic tuning=smoke training=cpu_smoke device=cpu mlflow.enabled=false
+SMOKE := data=synthetic tuning=smoke search=smoke training=cpu_smoke device=cpu mlflow.enabled=false
 smoke: ## Every stage on a small synthetic set (no Kaggle account needed), used by CI
 	$(RUN) python scripts/prepare_data.py $(SMOKE)
 	$(RUN) python scripts/run_baselines.py $(SMOKE)
 	$(RUN) python scripts/tune.py $(SMOKE)
+	$(RUN) python scripts/search.py $(SMOKE)
 	$(RUN) python scripts/train.py $(SMOKE)
 	$(RUN) python scripts/build_index.py $(SMOKE)
 	$(RUN) python scripts/evaluate.py $(SMOKE)

@@ -1,0 +1,31 @@
+# Two tiny runs that go through the version 2 options.
+start:
+  encoder: mean
+  embedding_dim: 16
+  category_dim: 8
+  content_dim: 0
+  head: mlp
+  last_item_skip: false
+  mlp_hidden: [16]
+  dropout: 0.1
+  input_dropout: 0.0
+  item_init: random
+  both_directions: false
+  full_catalogue: false
+  logq_correction: true
+  mns_ratio: 1.0
+  temperature: 0.07
+  lr: 0.003
+runs:
+  - { name: small, group: smoke }
+  - name: all-options
+    group: smoke
+    base: small
+    change:
+      content_dim: 8
+      head: residual
+      last_item_skip: true
+      item_init: als
+      both_directions: true
+      full_catalogue: true
+      input_dropout: 0.1

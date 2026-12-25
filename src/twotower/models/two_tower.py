@@ -6,6 +6,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from twotower.data.features import ItemFeatures
 from twotower.data.vocab import Vocab
 from twotower.models.embeddings import ItemEmbedding
 from twotower.models.towers import ItemTower, QueryTower
@@ -17,7 +18,7 @@ class TwoTowerModel(nn.Module):
     ``item_categories`` (category index per item index) is a buffer, so callers pass item ids only.
     """
 
-    def __init__(self, model_cfg, vocab: Vocab):
+    def __init__(self, model_cfg, vocab: Vocab, features: ItemFeatures | None = None):
         super().__init__()
         self.embedding = ItemEmbedding(
             n_items=vocab.n_items,
@@ -25,6 +26,8 @@ class TwoTowerModel(nn.Module):
             embedding_dim=model_cfg.embedding_dim,
             category_dim=model_cfg.get("category_dim", 32),
             use_category=model_cfg.get("use_category", True),
+            content_dim=model_cfg.get("content_dim", 0),
+            features=features,
         )
         self.query_tower = QueryTower(self.embedding, model_cfg)
         self.item_tower = ItemTower(self.embedding, model_cfg)

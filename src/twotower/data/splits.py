@@ -52,12 +52,15 @@ class UnifiedSplits:
         )
 
     @classmethod
-    def load(cls, directory: str | Path) -> UnifiedSplits:
+    def load(cls, directory: str | Path, with_holdout: bool = True) -> UnifiedSplits:
+        """``with_holdout=False`` does not open the held-out sessions (``holdout`` is empty)."""
         directory = Path(directory)
         activity = pd.read_parquet(directory / "user_activity.parquet")["fit_interactions"]
         return cls(
             train=pd.read_parquet(directory / "train.parquet"),
-            holdout=pd.read_parquet(directory / "holdout.parquet"),
+            holdout=pd.read_parquet(directory / "holdout.parquet")
+            if with_holdout
+            else pd.DataFrame(columns=COLUMNS),
             vocab=Vocab.load(directory / "vocab"),
             user_activity={int(k): int(v) for k, v in activity.items()},
         )

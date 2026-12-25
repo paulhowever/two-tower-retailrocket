@@ -1,0 +1,31 @@
+# Version 2: every run of the search on the tuning fold (docs/v2_protocol.md).
+# A run takes the settings of `base` (or of `start`, which is version 1) and applies `change`.
+start:
+  encoder: gru
+  embedding_dim: 128
+  category_dim: 32
+  content_dim: 0 # size of the content part of an item, 0 = no content
+  gru_hidden: 128
+  mlp_hidden: [256, 128]
+  head: mlp # mlp | residual | linear
+  last_item_skip: false
+  dropout: 0.1
+  input_dropout: 0.0
+  item_init: random # random | als
+  both_directions: false
+  full_catalogue: false
+  logq_correction: true
+  mns_ratio: 1.0
+  temperature: 0.07
+  lr: 0.003
+  batch_size: 2048
+  epochs: 20
+  warmup_steps: 500
+  weight_decay: 0.00001
+  early_stopping_patience: 3
+runs:
+  - { name: v1, group: diagnosis }
+  - { name: v1-seed2, group: diagnosis, base: v1, seed: 1337 }
+  - { name: both-directions, group: A, base: v1, change: { both_directions: true } }
+  - { name: residual-heads, group: B, base: v1, change: { head: residual } }
+  - { name: linear-heads, group: B, base: v1, change: { head: linear } }

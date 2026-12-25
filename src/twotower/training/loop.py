@@ -1,4 +1,4 @@
-"""Two-tower training: sampled softmax + logQ + mixed negatives, warmup/cosine learning rate."""
+"""Two-tower training: sampled or full softmax, warmup/cosine learning rate."""
 
 from __future__ import annotations
 
@@ -10,11 +10,12 @@ import numpy as np
 import torch
 
 from twotower.data.dataset import NextItemPairs
+from twotower.data.features import ItemFeatures
 from twotower.data.negatives import UniformNegativeSampler
 from twotower.data.splits import UnifiedSplits
 from twotower.models.two_tower import TwoTowerModel
 from twotower.training.logq import candidate_log_q
-from twotower.training.loss import in_batch_sampled_softmax
+from twotower.training.loss import full_catalogue_softmax, in_batch_sampled_softmax
 from twotower.training.seed import seed_everything
 
 
@@ -33,6 +34,8 @@ def train_two_tower(
     *,
     seed: int,
     device: str = "cpu",
+    features: ItemFeatures | None = None,
+    item_init: np.ndarray | None = None,
     validate: Callable[[TwoTowerModel], dict[str, float]] | None = None,
     stop_after: int | None = None,
     log: Callable[[str], None] = print,
@@ -42,11 +45,20 @@ def train_two_tower(
     With ``validate`` (tuning fold): after each epoch the first value it returns decides early
     stopping, and the best epoch's weights are returned. Without it (final fold): train for
     ``stop_after`` epochs on the same schedule, no held-out data involved.
+
+    ``features`` is the item content of the fold, ``item_init`` replaces the random start of the id
+    embeddings; both must come from the fit part of the same fold.
     """
     seed_everything(seed)
     rng = np.random.default_rng(seed)
-    model = TwoTowerModel(model_cfg, splits.vocab).to(device)
-    pairs = NextItemPairs.from_sessions(splits.train, model_cfg.max_len)
+    model = TwoTowerModel(model_cfg, splits.vocab, features)
+    if item_init is not None:
+        with torch.no_grad():
+            model.embedding.item_emb.weight.copy_(torch.from_numpy(item_init))
+    model = model.to(device)
+    pairs = NextItemPairs.from_sessions(
+        splits.train, model_cfg.max_len, training_cfg.get("both_directions", False)
+    )
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=training_cfg.lr, weight_decay=training_cfg.weight_decay
     )
@@ -57,8 +69,10 @@ def train_two_tower(
         optimizer, lambda step: _lr_factor(step, warmup, total_steps)
     )
     sampler = UniformNegativeSampler(splits.vocab.n_items, seed=seed)
+    full_catalogue = loss_cfg.get("full_catalogue", False)
+    catalogue = torch.arange(splits.vocab.n_items, device=device)
     log_q = None
-    if loss_cfg.logq_correction:
+    if loss_cfg.logq_correction and not full_catalogue:
         log_q = candidate_log_q(pairs.target, splits.vocab.n_items, loss_cfg.mns_ratio).to(device)
 
     history: list[dict] = []
@@ -68,18 +82,28 @@ def train_two_tower(
         epoch_loss = torch.zeros((), device=device)
         for batch in pairs.batches(training_cfg.batch_size, rng):
             batch = {key: value.to(device) for key, value in batch.items()}
-            candidate_ids = batch["target"]
-            n_uniform = round(loss_cfg.mns_ratio * len(candidate_ids))
-            if n_uniform:
-                candidate_ids = torch.cat([candidate_ids, sampler.sample(n_uniform).to(device)])
-            loss = in_batch_sampled_softmax(
-                model.encode_query(batch["item_seq"], batch["mask"]),
-                model.encode_item(candidate_ids),
-                candidate_ids,
-                batch["target"],
-                temperature=loss_cfg.temperature,
-                log_q=log_q,
-            )
+            query = model.encode_query(batch["item_seq"], batch["mask"])
+            if full_catalogue:
+                loss = full_catalogue_softmax(
+                    query,
+                    model.encode_item(catalogue),
+                    batch["item_seq"],
+                    batch["target"],
+                    temperature=loss_cfg.temperature,
+                )
+            else:
+                candidate_ids = batch["target"]
+                n_uniform = round(loss_cfg.mns_ratio * len(candidate_ids))
+                if n_uniform:
+                    candidate_ids = torch.cat([candidate_ids, sampler.sample(n_uniform).to(device)])
+                loss = in_batch_sampled_softmax(
+                    query,
+                    model.encode_item(candidate_ids),
+                    candidate_ids,
+                    batch["target"],
+                    temperature=loss_cfg.temperature,
+                    log_q=log_q,
+                )
             optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), training_cfg.grad_clip)

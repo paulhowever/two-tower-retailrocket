@@ -3,6 +3,7 @@
 defaults:
   - data: retailrocket
   - tuning: default
+  - search: v2
   - training: default
   - index: flat_ip
   - eval: protocol

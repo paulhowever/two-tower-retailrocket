@@ -40,3 +40,21 @@ def in_batch_sampled_softmax(
 
     labels = torch.arange(b, device=query_emb.device)
     return F.cross_entropy(logits, labels)
+
+
+def full_catalogue_softmax(
+    query_emb: torch.Tensor,  # [B, d]
+    item_emb: torch.Tensor,  # [n_items, d], row 0 is PAD
+    context: torch.Tensor,  # [B, L] item indices of the context, 0 where padded
+    target_ids: torch.Tensor,  # [B]
+    temperature: float,
+) -> torch.Tensor:
+    """Cross-entropy over every catalogue item that is not in the context.
+
+    Items of the context are never recommended, so they are not negatives either. The PAD column is
+    removed by the padding of the context or, for contexts without padding, explicitly.
+    """
+    logits = (query_emb @ item_emb.t()) / temperature
+    excluded = torch.zeros_like(logits, dtype=torch.bool).scatter_(1, context, True)
+    excluded[:, 0] = True
+    return F.cross_entropy(logits.masked_fill(excluded, _NEG_INF), target_ids)

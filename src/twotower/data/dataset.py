@@ -2,8 +2,9 @@
 
 Training turns a session into next-item pairs ``(items before position t, item t)`` for every
 position whose item is new to the session. That is the same task as the evaluation, where items
-already in the context are masked. Everything is kept in memory as arrays, so a batch is one
-indexing operation.
+already in the context are masked. With ``both_directions`` the session read backwards gives more
+pairs, so an item that opens a session is a target too. Everything is kept in memory as arrays, so
+a batch is one indexing operation.
 """
 
 from __future__ import annotations
@@ -38,10 +39,14 @@ class NextItemPairs:
     target: np.ndarray  # [N]
 
     @classmethod
-    def from_sessions(cls, sessions: pd.DataFrame, max_len: int) -> NextItemPairs:
+    def from_sessions(
+        cls, sessions: pd.DataFrame, max_len: int, both_directions: bool = False
+    ) -> NextItemPairs:
         contexts, targets = [], []
-        for seq in sessions["item_seq"]:
-            seq = list(seq)
+        seqs = [list(seq) for seq in sessions["item_seq"]]
+        if both_directions:
+            seqs += [seq[::-1] for seq in seqs]
+        for seq in seqs:
             seen = {seq[0]} if seq else set()
             for pos in range(1, len(seq)):
                 if seq[pos] not in seen:
