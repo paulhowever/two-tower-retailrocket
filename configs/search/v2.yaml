@@ -30,9 +30,9 @@ runs:
   - { name: both-directions, group: A, base: v1, change: { both_directions: true } }
   - { name: residual-heads, group: B, base: v1, change: { head: residual } }
   - { name: linear-heads, group: B, base: v1, change: { head: linear } }
-  - { name: both+residual, group: B, base: both-directions, change: { head: residual } }
-  # one change at a time on top of both+residual
-  - { name: content, group: C, base: both+residual, change: { content_dim: 64 } }
-  - { name: input-dropout, group: D, base: both+residual, change: { input_dropout: 0.2 } }
-  - { name: full-softmax, group: D, base: both+residual, change: { full_catalogue: true } }
-  - { name: half-life-30, group: G, base: both+residual, change: { half_life_days: 30 } }
+  - { name: both+linear, group: B, base: both-directions, change: { head: linear } }
+  # one change at a time on top of both+linear; linear heads were as good as residual ones and simpler
+  - { name: content, group: C, base: both+linear, change: { content_dim: 64 } }
+  - { name: input-dropout, group: D, base: both+linear, change: { input_dropout: 0.2 } }
+  - { name: full-softmax, group: D, base: both+linear, change: { full_catalogue: true } }
+  - { name: half-life-30, group: G, base: both+linear, change: { half_life_days: 30 } }
