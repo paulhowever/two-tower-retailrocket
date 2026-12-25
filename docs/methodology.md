@@ -56,3 +56,7 @@ December 2026 needed these corrections:
 - The per-epoch check used the first 5000 validation sessions, i.e. the earliest days.
 - An index built from older weights could be used with a newer model without a warning.
 - The GRU used packed sequences, which on Apple GPUs filled the memory and slowed training down.
+- On macOS the service crashed on requests: the limit of one FAISS thread, which keeps the OpenMP
+  libraries of FAISS and PyTorch apart, was set only in the main thread. This was found after the test
+  period had been scored. The evaluation searches in the main thread; its lists for the first seed were
+  compared with an exact search without FAISS, and every session had the same hit or miss.

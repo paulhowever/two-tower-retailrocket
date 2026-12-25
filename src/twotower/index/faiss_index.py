@@ -17,8 +17,10 @@ from twotower.data.vocab import PAD_IDX
 
 # On macOS, faiss and torch each vendor libomp; letting faiss spin up its own OpenMP pool
 # alongside torch's segfaults the process. Capping faiss to a single OpenMP thread avoids the
-# clash. Override with FAISS_NUM_THREADS.
-faiss.omp_set_num_threads(max(int(os.environ.get("FAISS_NUM_THREADS", "1")), 1))
+# clash. Override with FAISS_NUM_THREADS. OpenMP keeps this setting per calling thread, and a web
+# server answers from worker threads, so it is applied again before every search.
+FAISS_THREADS = max(int(os.environ.get("FAISS_NUM_THREADS", "1")), 1)
+faiss.omp_set_num_threads(FAISS_THREADS)
 
 
 class FaissIndex:
@@ -53,6 +55,7 @@ class FaissIndex:
 
     def search(self, queries: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
         """Return (scores, item_indices) for the top-k of each query row."""
+        faiss.omp_set_num_threads(FAISS_THREADS)
         q = np.ascontiguousarray(queries.astype(np.float32))
         faiss.normalize_L2(q)
         scores, rows = self.index.search(q, k)
