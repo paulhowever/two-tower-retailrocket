@@ -101,3 +101,48 @@ def overlap_table(per_session: dict[str, pd.DataFrame], cfg) -> pd.DataFrame:
         for name, theirs in found.items()
     ]
     return pd.DataFrame(rows).set_index("model")
+
+
+def slice_differences(
+    protocol: EvaluationProtocol, lists: dict[str, np.ndarray], slices: dict, cfg
+) -> pd.DataFrame:
+    """Paired bootstrap differences between saved lists: overall and on every slice.
+
+    ``lists`` holds one ``[N, K]`` array per model. ALS is compared with co-visitation on both
+    headline metrics, the two-tower model with ALS on the primary recall of every slice.
+    """
+    recall, ndcg = f"recall@{cfg.eval.primary_k_recall}", f"ndcg@{cfg.eval.primary_k_ndcg}"
+    scores = {name: protocol.per_session(lists[name]) for name in cfg.tuning.baselines}
+    scores["two_tower"] = protocol.per_session(lists["two_tower"])
+    everything = np.ones(len(protocol.eval_set.targets), dtype=bool)
+    jobs = [("als", "covisitation", m, "all sessions", "", everything) for m in (recall, ndcg)]
+    jobs += [
+        ("two_tower", "als", recall, grouping, name, mask)
+        for grouping, masks in slices.items()
+        for name, mask in masks.items()
+        if mask.any()
+    ]
+    rows = []
+    for model, other, metric, grouping, name, mask in jobs:
+        values = np.column_stack([scores[model][metric][mask], scores[other][metric][mask]])
+        samples = user_bootstrap(
+            values,
+            protocol.eval_set.user_ids[mask],
+            cfg.eval.bootstrap_resamples,
+            seed=cfg.seed,
+        )
+        low, high = interval(samples[:, 0] - samples[:, 1])
+        difference = float((values[:, 0] - values[:, 1]).mean())
+        rows.append(
+            {
+                "model": model,
+                "minus": other,
+                "metric": metric,
+                "grouping": grouping,
+                "slice": name,
+                "difference": difference,
+                "low": low,
+                "high": high,
+            }
+        )
+    return pd.DataFrame(rows).set_index("model")

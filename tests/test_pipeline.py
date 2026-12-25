@@ -38,6 +38,21 @@ def test_report_has_every_model(cfg):
     assert table.notna().all().all()
 
 
+def test_slice_differences_agree_with_the_report(cfg):
+    pipeline.evaluate(cfg)
+    pipeline.compare_slices(cfg)
+    reports = pipeline.reports_dir(cfg)
+    differences = pd.read_csv(reports / "slice_differences.csv")
+    comparison = pd.read_csv(reports / "comparison.csv", index_col="model")
+    overall = differences[differences["grouping"] == "all sessions"]
+    for _, row in overall.iterrows():
+        expected = (
+            comparison.loc["als", row["metric"]] - comparison.loc["covisitation", row["metric"]]
+        )
+        assert row["difference"] == pytest.approx(expected, abs=2e-6)
+    assert (differences["low"] <= differences["high"]).all()
+
+
 def test_exactly_one_configuration_is_selected_per_family(cfg):
     for family in ("popularity", "covisitation", "als", "two_tower"):
         tried = pd.read_csv(pipeline.reports_dir(cfg) / f"tuning_{family}.csv")

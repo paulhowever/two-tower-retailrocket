@@ -29,6 +29,7 @@ index: ## Build a FAISS index from each trained item tower
 
 eval: ## Score every model once on the test period, write the report tables, refresh the docs
 	$(RUN) python scripts/evaluate.py
+	$(RUN) python scripts/compare_slices.py
 	$(RUN) python scripts/render_docs.py
 
 docs: ## Rewrite the generated blocks of README.md and docs/results.md from the report tables
@@ -50,6 +51,7 @@ smoke: ## Every stage on a small synthetic set (no Kaggle account needed), used 
 	$(RUN) python scripts/train.py $(SMOKE)
 	$(RUN) python scripts/build_index.py $(SMOKE)
 	$(RUN) python scripts/evaluate.py $(SMOKE)
+	$(RUN) python scripts/compare_slices.py $(SMOKE)
 
 test: ## Run the test suite with coverage
 	$(RUN) pytest

@@ -57,6 +57,7 @@ def test_measured_numbers_in_the_text_are_in_the_report(page):
     text = (ROOT / page).read_text()
     text = re.sub(r"<!-- generated.*?<!-- end -->", "", text, flags=re.S)
     text = re.sub(r"\(https?://[^)]*\)|```.*?```|`[^`]*`|CC BY\S* [\d.]+", "", text, flags=re.S)
+    text = re.sub(r"95%(?= (bootstrap )?intervals?)", "", text)  # a confidence level, not a result
     values = _report_values()
     for number, percent in re.findall(r"(?<![\w.])(\d+(?:,\d{3})+|\d+\.\d+|\d+(?=%))(%?)", text):
         digits = len(number.partition(".")[2])

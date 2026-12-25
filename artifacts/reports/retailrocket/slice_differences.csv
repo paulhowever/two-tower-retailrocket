@@ -1,0 +1,14 @@
+model,minus,metric,grouping,slice,difference,low,high
+als,covisitation,recall@100,all sessions,,0.125,0.119041,0.130761
+als,covisitation,ndcg@10,all sessions,,-0.004528,-0.008332,-0.000915
+two_tower,als,recall@100,target seen with context in fit data,yes,-0.059743,-0.065663,-0.053263
+two_tower,als,recall@100,target seen with context in fit data,no,-0.026449,-0.036484,-0.016327
+two_tower,als,recall@100,distinct items in context,1,-0.04672,-0.053054,-0.040386
+two_tower,als,recall@100,distinct items in context,2-3,-0.060868,-0.072098,-0.05011
+two_tower,als,recall@100,distinct items in context,4+,-0.027523,-0.048353,-0.007524
+two_tower,als,recall@100,visitor's events in fit data,0 (new visitor),-0.049207,-0.054887,-0.043532
+two_tower,als,recall@100,visitor's events in fit data,1-20,-0.056287,-0.078971,-0.034584
+two_tower,als,recall@100,visitor's events in fit data,21+,-0.020704,-0.055244,0.012449
+two_tower,als,recall@100,target's events in fit data,5-19,-0.126203,-0.137992,-0.115612
+two_tower,als,recall@100,target's events in fit data,20-99,-0.039057,-0.046057,-0.03175
+two_tower,als,recall@100,target's events in fit data,100+,0.035884,0.026851,0.045248

@@ -8,7 +8,10 @@ session? The task is to put it into a list of 100 out of the whole catalogue. Do
 **two-tower model** (session encoder + item encoder + FAISS) do this better than counting which items
 are opened together?
 
-RESULT_TEXT
+**ALS wins, not the two-tower model.** Matrix factorization puts the target into the list of 100 in
+74.0% of the test sessions, the two-tower model in 69.1%. The two-tower model is behind by 0.0486 in
+Recall@100, 95% interval [0.0436, 0.0534]. It does find more targets than counting (co-visitation,
+61.5%), but it orders the top of the list worse than both: see NDCG@10.
 
 <!-- generated: headline -->
 | Model | Recall@100 | NDCG@10 | Two-tower minus model, Recall@100 |
@@ -18,6 +21,12 @@ RESULT_TEXT
 | ALS | 0.7397 [0.7292, 0.7495] | 0.2489 [0.2429, 0.2552] | -0.0486 [-0.0534, -0.0436] |
 | Two-tower (mean of 3 seeds) | 0.6911 [0.6816, 0.7002] | 0.2032 [0.1984, 0.2081] | — |
 <!-- end -->
+
+**Where it loses:** mostly on rare targets. For items with 5 to 19 earlier events its Recall@100 is
+0.5059 against 0.6364 for ALS. For items with 100 or more events the order is reversed, 0.8420
+against 0.8037. This fits the explanation that the learned encoder needs more examples per item than
+ALS does, but no experiment here tests that directly. The search was also small: 11 two-tower
+configurations.
 
 Test period: the last 10% of sessions, scored once after all choices were made on earlier data. In
 brackets: 95% bootstrap intervals over visitors. All models rank the same catalogue for the same

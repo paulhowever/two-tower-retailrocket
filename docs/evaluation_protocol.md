@@ -12,8 +12,9 @@ Sessions are ordered by their last event and cut at two moments (`src/twotower/d
 | `tune` | first 80% of sessions | next 10% | every choice: baseline parameters, encoder, loss, learning rate, number of epochs |
 | `final` | first 90% of sessions | last 10% | refit of the chosen configurations, one reading |
 
-- The `tune` files do not contain the test sessions. `scripts/evaluate.py` is the only script that
-  reads the held-out part of `final`; `tests/test_pipeline.py` checks that tuning does not open it.
+- The `tune` files do not contain the test sessions. Only `scripts/evaluate.py` scores
+  models on the held-out part of `final`; `scripts/compare_slices.py` adds intervals from the lists it
+  saved. `tests/test_pipeline.py` checks that tuning does not open this fold.
 - Every fit event is earlier than every held-out event. Sessions running at the moment of a cut are
   dropped from the held-out part.
 - Catalogue, item frequencies and visitor activity come from the fit part of the same fold. Item

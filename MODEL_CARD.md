@@ -19,6 +19,9 @@
 | Two-tower (mean of 3 seeds) | 0.6911 [0.6816, 0.7002] | 0.2032 [0.1984, 0.2081] | — |
 <!-- end -->
 
+ALS finds more targets than this model; it is the better choice for this dataset. Where the model is
+behind and where it is ahead: [error analysis](docs/results.md#error-analysis).
+
 ## Use
 
 For experiments with candidate generation and as an example of an evaluation. Not for ranking the

@@ -17,8 +17,15 @@ How the numbers are obtained: [evaluation_protocol.md](evaluation_protocol.md).
 
 In brackets: 95% bootstrap intervals over visitors.
 
+- **Recall@100: ALS is first**, then the two-tower model, then co-visitation. All intervals of the
+  differences exclude zero.
+- **NDCG@10: co-visitation and ALS are close**, with co-visitation ahead by 0.0045 [0.0009, 0.0083].
+  The two-tower model is clearly behind both.
+- ALS also shows more of the catalogue (coverage) and spreads its lists more evenly (Gini).
+- The order of the models by Recall@100 is the same as on the tuning fold.
+
 <!-- generated: comparison -->
-| Model | Recall@10 | Recall@20 | Recall@50 | Recall@100 | NDCG@10 | mrr@10 | coverage@100 | gini@100 | popularity@10 | categories@10 |
+| Model | Recall@10 | Recall@20 | Recall@50 | Recall@100 | NDCG@10 | MRR@10 | Coverage@100 | Gini@100 | Popularity@10 | Categories@10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Popularity | 0.0130 | 0.0170 | 0.0353 | 0.0585 | 0.0061 | 0.0040 | 0.002 | 0.998 | 748 | 6.99 |
 | Co-visitation | 0.4050 | 0.4874 | 0.5710 | 0.6147 | 0.2534 | 0.2064 | 0.883 | 0.762 | 148 | 3.33 |
@@ -58,9 +65,50 @@ least 2 of the 3 seeds find it.
 | ALS | 65.2% | 4.2% | 8.8% | 21.9% |
 <!-- end -->
 
+### Why the two-tower model is behind ALS
+
+What the tables above and below show:
+
+- **Rare targets.** The gap to ALS is largest for targets with 5 to 19 events in the fit data and
+  smaller for 20 to 99. For targets with 100 or more events the two-tower model is ahead.
+- **Known pairs.** In about two thirds of the sessions the target was already opened together with an
+  item of the context in the fit data. Most of the gap comes from these sessions. Co-visitation and ALS
+  find over 93% of these targets, the two-tower model 86.9%.
+- **No advantage on new pairs.** Where the target never met the context in the fit data, co-visitation
+  has almost nothing to offer, and one could hope for the learned model. It is behind ALS there too.
+- **Little sequence to encode.** 63% of the contexts hold a single distinct item.
+
+A likely reading: most answers here are pairs of items already seen together. ALS and co-visitation
+are fitted to such co-occurrences directly, while the two-tower model learns them by sampled training
+steps and does it worse when an item has few examples. This is an interpretation. Not tested: a wider search, more training on rare items, or
+other item features. ALS uses vectors of 512 numbers and the two-tower model 128; on the tuning fold a
+two-tower model with 256 did not do better than the same one with 128.
+
+Differences with 95% intervals. They were added after the test period had been scored, from the lists
+saved by that run; for the two-tower model these are the lists of the first seed, so they differ a
+little from the table of slices. Nothing was chosen by them.
+
+<!-- generated: differences -->
+| Difference | Metric | Sessions | Value |
+| --- | --- | --- | --- |
+| ALS minus Co-visitation | Recall@100 | all sessions | +0.1250 [+0.1190, +0.1308] |
+| ALS minus Co-visitation | NDCG@10 | all sessions | -0.0045 [-0.0083, -0.0009] |
+| Two-tower minus ALS | Recall@100 | target seen with context in fit data: yes | -0.0597 [-0.0657, -0.0533] |
+| Two-tower minus ALS | Recall@100 | target seen with context in fit data: no | -0.0264 [-0.0365, -0.0163] |
+| Two-tower minus ALS | Recall@100 | distinct items in context: 1 | -0.0467 [-0.0531, -0.0404] |
+| Two-tower minus ALS | Recall@100 | distinct items in context: 2-3 | -0.0609 [-0.0721, -0.0501] |
+| Two-tower minus ALS | Recall@100 | distinct items in context: 4+ | -0.0275 [-0.0484, -0.0075] |
+| Two-tower minus ALS | Recall@100 | visitor's events in fit data: 0 (new visitor) | -0.0492 [-0.0549, -0.0435] |
+| Two-tower minus ALS | Recall@100 | visitor's events in fit data: 1-20 | -0.0563 [-0.0790, -0.0346] |
+| Two-tower minus ALS | Recall@100 | visitor's events in fit data: 21+ | -0.0207 [-0.0552, +0.0124] |
+| Two-tower minus ALS | Recall@100 | target's events in fit data: 5-19 | -0.1262 [-0.1380, -0.1156] |
+| Two-tower minus ALS | Recall@100 | target's events in fit data: 20-99 | -0.0391 [-0.0461, -0.0318] |
+| Two-tower minus ALS | Recall@100 | target's events in fit data: 100+ | +0.0359 [+0.0269, +0.0452] |
+<!-- end -->
+
 ## Seeds
 
-The two-tower refits on the test period:
+The two-tower refits on the test period. The spread between seeds is far smaller than the gap to ALS.
 
 <!-- generated: seeds -->
 | Seed | Recall@100 | NDCG@10 |

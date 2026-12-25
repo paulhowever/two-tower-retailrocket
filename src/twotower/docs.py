@@ -51,7 +51,7 @@ def _comparison(reports: Path) -> str:
     lists = {"coverage@100": ".3f", "gini@100": ".3f", "popularity@10": ".0f"}
     lists["categories@10"] = ".2f"
     formats = dict.fromkeys(columns, ".4f") | lists
-    titles = {c: c.replace("recall", "Recall").replace("ndcg", "NDCG") for c in formats}
+    titles = {c: c.capitalize() for c in formats} | {"ndcg@10": "NDCG@10", "mrr@10": "MRR@10"}
     rows = [
         [label, *(format(table.loc[model, c], f) for c, f in formats.items())]
         for model, label in MODELS.items()
@@ -67,6 +67,21 @@ def _slices(reports: Path) -> str:
     ]
     headers = ["Grouping", "Slice", "Sessions", "Popularity", "Co-visitation", "ALS", "Two-tower"]
     return _markdown(headers, rows)
+
+
+def _differences(reports: Path) -> str:
+    table = pd.read_csv(reports / "slice_differences.csv", keep_default_na=False)
+    titles = {"recall@100": "Recall@100", "ndcg@10": "NDCG@10"}
+    rows = [
+        [
+            f"{MODELS[r['model']].partition(' (')[0]} minus {MODELS[r['minus']]}",
+            titles[r["metric"]],
+            f"{r['grouping']}: {r['slice']}".removesuffix(": "),
+            f"{r['difference']:+.4f} [{r['low']:+.4f}, {r['high']:+.4f}]",
+        ]
+        for _, r in table.iterrows()
+    ]
+    return _markdown(["Difference", "Metric", "Sessions", "Value"], rows)
 
 
 def _overlap(reports: Path) -> str:
@@ -117,6 +132,7 @@ BLOCKS = {
     "headline": _headline,
     "comparison": _comparison,
     "slices": _slices,
+    "differences": _differences,
     "overlap": _overlap,
     "seeds": _seeds,
     "data": _data,

@@ -24,7 +24,13 @@ from twotower.data.sessionize import sessionize
 from twotower.data.splits import UnifiedSplits, build_folds
 from twotower.data.synthetic import generate_events
 from twotower.eval.protocol import EvaluationProtocol
-from twotower.eval.report import comparison_tables, overlap_table, slice_table, write_table
+from twotower.eval.report import (
+    comparison_tables,
+    overlap_table,
+    slice_differences,
+    slice_table,
+    write_table,
+)
 from twotower.eval.slicing import build_slices
 from twotower.index.build import build_item_index
 from twotower.index.faiss_index import FaissIndex
@@ -285,3 +291,17 @@ def evaluate(cfg) -> None:
     for name, row in comparison.iterrows():
         log_run(cfg, f"test-{name}", {}, row.to_dict())
     print(comparison.T.to_string(), intervals.to_string(), slices.to_string(), sep="\n\n")
+
+
+def compare_slices(cfg) -> None:
+    """Intervals for differences on slices, from the lists that ``evaluate`` has saved."""
+    splits = UnifiedSplits.load(fold_dir(cfg, "final"))
+    protocol = EvaluationProtocol(splits, cfg.eval)
+    with np.load(reports_dir(cfg) / "lists.npz") as saved:
+        lists = {name: saved[name] for name in (*cfg.tuning.baselines, "two_tower")}
+        if not np.array_equal(saved["targets"], protocol.eval_set.targets):
+            raise RuntimeError("lists.npz was written for another fold; run `make eval` again")
+    slices = build_slices(splits, protocol.eval_set, cfg.eval.slices)
+    table = slice_differences(protocol, lists, slices, cfg)
+    write_table(table, reports_dir(cfg) / "slice_differences.csv")
+    print(table.to_string())
