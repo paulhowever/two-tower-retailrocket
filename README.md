@@ -93,5 +93,5 @@ tables on the pages; `tests/test_readme_numbers.py` checks that pages and files 
 
 The code is under the [MIT licence](LICENSE). The dataset is
 [RetailRocket on Kaggle](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset), licensed
-CC BY-NC-SA 4.0 (Kaggle dataset metadata, checked on 25.12.2026). Neither the data nor trained
+CC BY-NC-SA 4.0 (Kaggle dataset metadata, checked on 2026-12-25). Neither the data nor trained
 weights are in this repository, only tables of aggregate metrics.
