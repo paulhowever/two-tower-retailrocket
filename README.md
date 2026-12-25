@@ -28,7 +28,7 @@ A personal project. Code first written in July 2026, first run on real data in D
   ALS (`implicit`).
 - **One evaluation** for all of them: temporal folds, targets that are new to the session, paired
   bootstrap over visitors, error analysis by slices.
-- A small FastAPI service that answers from an exported model. It is covered by tests; its speed was
+- A small FastAPI service, also as a Docker image, that answers from an exported model. Its speed was
   not measured and it has never served real traffic.
 
 ```

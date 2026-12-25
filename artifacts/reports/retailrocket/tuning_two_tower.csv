@@ -1,0 +1,12 @@
+stage,encoder,embedding_dim,logq_correction,mns_ratio,temperature,lr,best_epoch,recall@100,ndcg@10,selected
+1,mean,128,False,0.0,0.07,0.001,10,0.588752,0.141925,False
+1,mean,128,True,1.0,0.07,0.001,8,0.639945,0.179609,False
+1,attention,128,True,1.0,0.07,0.001,7,0.636324,0.173078,False
+1,gru,128,True,1.0,0.07,0.001,9,0.671605,0.193866,False
+1,sasrec,128,True,1.0,0.07,0.001,20,0.619808,0.150516,False
+2,gru,128,False,1.0,0.07,0.001,8,0.669739,0.172218,False
+2,gru,128,True,0.0,0.07,0.001,8,0.653443,0.184193,False
+2,gru,128,True,1.0,0.05,0.001,7,0.663265,0.184819,False
+2,gru,128,True,1.0,0.1,0.001,13,0.671495,0.19597,False
+2,gru,128,True,1.0,0.07,0.003,6,0.689767,0.195856,True
+2,gru,256,True,1.0,0.07,0.001,8,0.670288,0.189882,False
