@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 RUN := uv run --no-sync
 
-.PHONY: help setup data baselines tune train index eval docs notebooks serve test lint format smoke docker-build clean
+.PHONY: help setup data baselines tune train index eval v2 v2-eval docs notebooks serve test lint format smoke docker-build clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -32,6 +32,16 @@ eval: ## Score every model once on the test period, write the report tables, ref
 	$(RUN) python scripts/compare_slices.py
 	$(RUN) python scripts/render_docs.py
 
+v2: ## Version 2: search on the tuning fold, choice, refit with 3 seeds (needs baselines)
+	$(RUN) python scripts/search.py
+	$(RUN) python scripts/v2_choose.py
+	$(RUN) python scripts/v2_train.py
+	$(RUN) python scripts/v2_index.py
+
+v2-eval: ## Second reading of the test period (needs the first one and `make v2`), refresh the docs
+	$(RUN) python scripts/v2_evaluate.py
+	$(RUN) python scripts/render_docs.py
+
 docs: ## Rewrite the generated blocks of README.md and docs/results.md from the report tables
 	$(RUN) python scripts/render_docs.py
 
@@ -53,6 +63,7 @@ smoke: ## Every stage on a small synthetic set (no Kaggle account needed), used 
 	$(RUN) python scripts/build_index.py $(SMOKE)
 	$(RUN) python scripts/evaluate.py $(SMOKE)
 	$(RUN) python scripts/compare_slices.py $(SMOKE)
+	$(RUN) python scripts/v2_choose.py $(SMOKE)
 	$(RUN) python scripts/v2_train.py $(SMOKE)
 	$(RUN) python scripts/v2_index.py $(SMOKE)
 	$(RUN) python scripts/v2_evaluate.py $(SMOKE)

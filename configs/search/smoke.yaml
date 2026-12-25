@@ -29,4 +29,6 @@ runs:
       both_directions: true
       full_catalogue: true
       input_dropout: 0.1
+finalists: { tiny: [small], options: [all-options] }
+reference_runs: { two_tower: [small] }
 final: { run: all-options, epochs: 1, hybrid: { partner: als, weight: 0.5 } }

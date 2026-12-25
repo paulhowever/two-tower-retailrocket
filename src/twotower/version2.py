@@ -31,6 +31,7 @@ from twotower.search import baseline_lists, resolve_runs, work_dir
 from twotower.training.seed import resolve_device
 
 RRF_K = 60  # the usual constant of reciprocal rank fusion, not tuned
+MARGIN = 0.003  # a smaller difference in Recall@100 on the tuning fold is a tie
 WEIGHTS = [round(0.1 * step, 1) for step in range(1, 10)]
 
 
@@ -89,6 +90,28 @@ def compare_seeds(cfg, candidates: dict[str, list[str]]) -> pd.DataFrame:
     table["best epoch"] = table[recall] == best
     write_table(table.set_index("candidate"), pipeline.v2_reports_dir(cfg) / "tuning_seeds.csv")
     return table
+
+
+def choose(cfg) -> dict:
+    """Apply the rule of the protocol to the finalists, then choose the hybrid of the winner.
+
+    Highest mean Recall@100; among finalists closer to it than ``MARGIN``, the highest NDCG@10.
+    """
+    finalists = OmegaConf.to_container(cfg.search.finalists)
+    table = compare_seeds(cfg, finalists)
+    recall, ndcg = f"recall@{cfg.eval.primary_k_recall}", f"ndcg@{cfg.eval.primary_k_ndcg}"
+    best = table[table["best epoch"]].drop_duplicates("candidate")
+    close = best[best[recall] > best[recall].max() - MARGIN]
+    winner = close.loc[close[ndcg].idxmax()]
+    runs = finalists[winner["candidate"]]
+    hybrid = tune_hybrid(cfg, runs)
+    hybrid = hybrid[hybrid["selected"]].iloc[0]
+    tuning_slices(cfg, {**cfg.search.get("reference_runs", {}), "two_tower_v2": runs})
+    return {
+        "run": runs[0],
+        "epochs": int(winner["epoch"]),
+        "hybrid": {"partner": hybrid["partner"], "weight": float(hybrid["weight"])},
+    }
 
 
 def tune_hybrid(cfg, runs: list[str]) -> pd.DataFrame:

@@ -53,3 +53,9 @@ runs:
   - { name: dropout-0.4-seed2, group: seeds, base: dropout-0.4, seed: 1337 }
   - { name: dropout+full-softmax-seed3, group: seeds, base: dropout+full-softmax, seed: 2024 }
   - { name: dropout-0.4-seed3, group: seeds, base: dropout-0.4, seed: 2024 }
+
+finalists: # runs that differ only in the seed; scripts/v2_choose.py applies the rule of the protocol
+  dropout+full-softmax: [dropout+full-softmax, dropout+full-softmax-seed2, dropout+full-softmax-seed3]
+  dropout-0.4: [dropout-0.4, dropout-0.4-seed2, dropout-0.4-seed3]
+reference_runs: # shown next to the winner in the slices of the tuning fold
+  two_tower: [v1, v1-seed2]

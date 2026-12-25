@@ -227,6 +227,16 @@ def _v2_tuning(reports: Path) -> str:
     return _markdown([*headers, "5-19 events", "20-99", "100+", "One-item context"], rows)
 
 
+def _v2_finalists(reports: Path) -> str:
+    table = pd.read_csv(_v2(reports) / "tuning_seeds.csv")
+    rows = []
+    for _, r in table.iterrows():
+        cells = [r["candidate"], str(r["epoch"]), f"{r['recall@100']:.4f}"]
+        cells += [f"{r['lowest']:.4f} to {r['highest']:.4f}", f"{r['ndcg@10']:.4f}"]
+        rows.append([f"**{c}**" if r["best epoch"] else c for c in cells])
+    return _markdown(["Finalist", "Epoch", "Recall@100", "Range over seeds", "NDCG@10"], rows)
+
+
 def _v2_hybrid(reports: Path) -> str:
     table = pd.read_csv(_v2(reports) / "tuning_hybrid.csv")
     rows = []
@@ -245,6 +255,7 @@ BLOCKS = {
     "v2 overlap": _v2_overlap,
     "v2 seeds": _v2_seeds,
     "v2 tuning": _v2_tuning,
+    "v2 finalists": _v2_finalists,
     "v2 hybrid": _v2_hybrid,
     "headline": _headline,
     "comparison": _comparison,
