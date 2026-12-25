@@ -38,8 +38,9 @@ by 0.0200 [0.0173, 0.0229]. Its NDCG@10 is slightly below that of version 2 alon
 
 **The test period has been read twice.** It is the last 10% of sessions. The first reading scored
 version 1 and the baselines; version 1 clearly lost to ALS. Version 2 was then developed on earlier data
-only, by [rules](docs/v2_protocol.md) committed before its first run, and the test period was read one
-more time, for one fixed configuration. So no setting of version 2 was fitted to the test period. One
+only, by [rules](docs/v2_protocol.md) committed before its first run and amended three times during the
+search, each time after tuning scores had been seen. Then the test period was read one more time, for one
+fixed configuration. So no setting of version 2 was fitted to the test period. One
 reservation remains: the decision to work on rare items came after the first test results had been seen.
 The tuning data show the same weakness of version 1. There is no fresh test period to confirm the result
 on.

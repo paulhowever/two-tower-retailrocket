@@ -25,7 +25,7 @@ Sessions are ordered by their last event and cut at two moments (`src/twotower/d
 ### Two readings of the test period
 
 The test period was read for version 1, then version 2 was developed on the tuning fold under a
-[protocol](v2_protocol.md) committed before its first run, then the test period was read a second and
+[protocol](v2_protocol.md) committed before its first run and amended three times during the search, then the test period was read a second and
 last time. This keeps the second number usable, with one reservation:
 
 - No setting, epoch count or weight of version 2 was chosen on the test period, so it was not fitted to

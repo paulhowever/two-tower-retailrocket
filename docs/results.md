@@ -143,6 +143,12 @@ Shared targets; a model with several seeds finds a target when at least 2 of 3 s
 
 Everything in this section is measured on the tuning fold.
 
+The rules were committed before the first run and amended three times during the search, at 13:21, 13:40
+and 14:26, each time after some tuning scores had been seen and always before the second test reading. What
+was changed and what had been seen by then is in [the protocol](v2_protocol.md). The tables below were
+committed only after that reading, because the ignore rules had hidden their folder; the final choice was
+committed before it.
+
 ### What held version 1 back
 
 <!-- generated: v2 tuning slices -->
