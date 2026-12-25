@@ -79,7 +79,8 @@ Times are Moscow time on 2026-12-25; each change was made before the runs it is 
     about 107 days and the shop's offer changes; ALS and co-visitation treat all days alike.
   - C is tried before D and E. Without any training, the 100 items closest to the last context item by
     property words hold the target in about half of the tuning sessions, most often for rare targets.
-- **13:40**. Seen by then: the runs from `v1` to `content` in the tuning table.
+- **13:40** (commit `94e651d`). Seen by then: the runs from `v1` to `content` in the tuning table and the
+  first two epochs of `input-dropout`.
   - Candidate H added: plain inner product instead of the cosine, so that the length of an item vector
     counts. The diagnosis above asks whether the cosine limits rare items; this run answers it.
   - Before the final choice, the best one or two configurations are trained with a second and a third
@@ -93,7 +94,7 @@ Times are Moscow time on 2026-12-25; each change was made before the runs it is 
   - The table names the commit that each run used. The commits of the runs `both+linear` and `content`
     and of the first runs after them were pushed only after those runs had started; they were not
     changed in between. From now on a commit is pushed before a run starts.
-- **14:26**. Seen by then: every run from `v1` to `dropout-0.4+full-softmax`; the last was in its fifth
+- **14:26** (commit `a3f261a`). Seen by then: every run from `v1` to `dropout-0.4+full-softmax`; the last was in its fifth
   epoch.
   - The search stops: on top of `input-dropout`, the groups E (start from ALS vectors) and H (inner
     product) and the further changes of D moved Recall@100 by less than 0.003.
