@@ -1,0 +1,4 @@
+model,seed,recall@100,ndcg@10
+two_tower,42,0.691451,0.205062
+two_tower,1337,0.690284,0.200068
+two_tower,2024,0.691504,0.20444

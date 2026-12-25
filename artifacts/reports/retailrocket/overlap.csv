@@ -1,0 +1,4 @@
+model,both,only two_tower,only this model,neither
+popularity,0.047306,0.645895,0.011243,0.295556
+covisitation,0.555897,0.137304,0.058814,0.247985
+als,0.651676,0.041525,0.088036,0.218763

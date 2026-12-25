@@ -1,0 +1,12 @@
+grouping,slice,sessions,share,popularity,covisitation,als,two_tower
+target seen with context in fit data,yes,12353,0.655123,0.072452,0.934591,0.931191,0.869182
+target seen with context in fit data,no,6503,0.344877,0.032139,0.007074,0.37598,0.35276
+distinct items in context,1,11922,0.632266,0.064083,0.61852,0.771347,0.725745
+distinct items in context,2-3,4863,0.257902,0.050997,0.630681,0.724244,0.66084
+distinct items in context,4+,2071,0.109832,0.044423,0.555287,0.593916,0.56253
+visitor's events in fit data,0 (new visitor),16522,0.87622,0.060344,0.632127,0.763467,0.714643
+visitor's events in fit data,1-20,1368,0.07255,0.043129,0.578216,0.694444,0.629386
+visitor's events in fit data,21+,966,0.05123,0.049689,0.36853,0.397516,0.375431
+target's events in fit data,5-19,5610,0.297518,0.0,0.449376,0.636364,0.505882
+target's events in fit data,20-99,9038,0.479317,0.014716,0.631666,0.774065,0.735745
+target's events in fit data,100+,4208,0.223165,0.230751,0.798717,0.803707,0.842047
