@@ -59,3 +59,5 @@ finalists: # runs that differ only in the seed; scripts/v2_choose.py applies the
   dropout-0.4: [dropout-0.4, dropout-0.4-seed2, dropout-0.4-seed3]
 reference_runs: # shown next to the winner in the slices of the tuning fold
   two_tower: [v1, v1-seed2]
+# What is refitted with 3 seeds and read once on the test period: the output of scripts/v2_choose.py.
+final: { run: dropout+full-softmax, epochs: 2, hybrid: { partner: als, weight: 0.5 } }

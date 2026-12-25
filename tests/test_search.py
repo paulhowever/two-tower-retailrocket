@@ -151,3 +151,17 @@ def test_second_reading_is_refused_when_there_is_one(cfg, tmp_path):
     (out / "lists.npz").touch()
     with pytest.raises(RuntimeError, match="already read"):
         version2.evaluate(real)
+
+
+def test_final_choice_follows_the_rule_of_the_protocol():
+    """The committed choice is the best finalist by the committed table of seeds."""
+    plan = OmegaConf.to_container(OmegaConf.load(CONFIGS / "search" / "v2.yaml"))
+    reports = CONFIGS.parent / "artifacts" / "reports" / "retailrocket_v2"
+    table = pd.read_csv(reports / "tuning_seeds.csv")
+    best = table[table["best epoch"]]
+    close = best[best["recall@100"] > best["recall@100"].max() - version2.MARGIN]
+    winner = close.loc[close["ndcg@10"].idxmax()]
+    assert plan["final"]["run"] == plan["finalists"][winner["candidate"]][0]
+    assert plan["final"]["epochs"] == winner["epoch"]
+    hybrid = pd.read_csv(reports / "tuning_hybrid.csv").query("selected").iloc[0]
+    assert plan["final"]["hybrid"] == {"partner": hybrid["partner"], "weight": hybrid["weight"]}

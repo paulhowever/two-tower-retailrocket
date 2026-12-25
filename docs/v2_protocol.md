@@ -100,3 +100,14 @@ Times are Moscow time on 2026-12-25; each change was made before the runs it is 
   - Two finalists get a second and a third seed (1337, 2024): `dropout-0.4`, which has the highest
     Recall@100, and `dropout+full-softmax`, which is within 0.003 of it with a higher NDCG@10. Between
     them the rule above decides on the means over three seeds, with one common epoch per finalist.
+
+## Final choice
+
+Fixed on 2026-12-25 at 15:03, before the second reading of the test period:
+
+- **Two-tower model:** the settings of the run `dropout+full-softmax`, 2 epochs, refitted on the first
+  90% of sessions with the seeds 42, 1337 and 2024. By the means over three seeds the other finalist,
+  `dropout-0.4`, has a Recall@100 higher by 0.0022 and an NDCG@10 lower by 0.0082. The first difference
+  is below 0.003, so the second metric decides.
+- **Hybrid:** reciprocal rank fusion with ALS, weight 0.5 for each, lists of 100 items.
+- Both stand under `final` in `configs/search/v2.yaml`.
