@@ -14,6 +14,7 @@ from twotower.data.dataset import NextItemPairs
 from twotower.data.features import build_item_features, properties_as_of
 from twotower.data.splits import UnifiedSplits
 from twotower.data.synthetic import generate_properties
+from twotower.diagnosis import diagnose
 from twotower.training.loss import full_catalogue_softmax
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -165,3 +166,10 @@ def test_final_choice_follows_the_rule_of_the_protocol():
     assert plan["final"]["epochs"] == winner["epoch"]
     hybrid = pd.read_csv(reports / "tuning_hybrid.csv").query("selected").iloc[0]
     assert plan["final"]["hybrid"] == {"partner": hybrid["partner"], "weight": hybrid["weight"]}
+
+
+def test_diagnosis_counts_pairs_in_both_directions(cfg):
+    table = diagnose(cfg)["value"]
+    assert table["training pairs, both directions"] == 2 * table["training pairs, one direction"]
+    never = "items with 5-19 events that are never a target, "
+    assert table[never + "both directions"] <= table[never + "one direction"]

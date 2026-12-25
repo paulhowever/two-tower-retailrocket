@@ -227,6 +227,15 @@ def _v2_tuning(reports: Path) -> str:
     return _markdown([*headers, "5-19 events", "20-99", "100+", "One-item context"], rows)
 
 
+def _v2_diagnosis(reports: Path) -> str:
+    table = pd.read_csv(_v2(reports) / "tuning_diagnosis.csv")
+    rows = [
+        [name, f"{value:,.0f}" if value > 1 else f"{value:.1%}"]
+        for name, value in zip(table["quantity"], table["value"], strict=True)
+    ]
+    return _markdown(["Quantity", "Value"], rows)
+
+
 def _v2_finalists(reports: Path) -> str:
     table = pd.read_csv(_v2(reports) / "tuning_seeds.csv")
     rows = []
@@ -255,6 +264,7 @@ BLOCKS = {
     "v2 overlap": _v2_overlap,
     "v2 seeds": _v2_seeds,
     "v2 tuning": _v2_tuning,
+    "v2 diagnosis": _v2_diagnosis,
     "v2 finalists": _v2_finalists,
     "v2 hybrid": _v2_hybrid,
     "headline": _headline,

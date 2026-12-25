@@ -33,6 +33,7 @@ eval: ## Score every model once on the test period, write the report tables, ref
 	$(RUN) python scripts/render_docs.py
 
 v2: ## Version 2: search on the tuning fold, choice, refit with 3 seeds (needs baselines)
+	$(RUN) python scripts/v2_diagnose.py
 	$(RUN) python scripts/search.py
 	$(RUN) python scripts/v2_choose.py
 	$(RUN) python scripts/v2_train.py
@@ -58,6 +59,7 @@ smoke: ## Every stage on a small synthetic set (no Kaggle account needed), used 
 	$(RUN) python scripts/prepare_data.py $(SMOKE)
 	$(RUN) python scripts/run_baselines.py $(SMOKE)
 	$(RUN) python scripts/tune.py $(SMOKE)
+	$(RUN) python scripts/v2_diagnose.py $(SMOKE)
 	$(RUN) python scripts/search.py $(SMOKE)
 	$(RUN) python scripts/train.py $(SMOKE)
 	$(RUN) python scripts/build_index.py $(SMOKE)
