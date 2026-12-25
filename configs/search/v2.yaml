@@ -41,3 +41,8 @@ runs:
   - { name: lr-0.001, group: D, base: content, change: { lr: 0.001 } }
   - { name: 5-epochs, group: D, base: content, change: { epochs: 5 } }
   - { name: dim-256, group: B, base: content, change: { embedding_dim: 256 } }
+  # one change at a time on top of input-dropout
+  - { name: dropout-0.4, group: D, base: input-dropout, change: { input_dropout: 0.4 } }
+  - { name: inner-product, group: H, base: input-dropout, change: { cosine: false, temperature: 1.0 } }
+  - { name: dropout+full-softmax, group: D, base: input-dropout, change: { full_catalogue: true, batch_size: 1024 } }
+  - { name: als-start, group: E, base: input-dropout, change: { item_init: als } }
