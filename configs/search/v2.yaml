@@ -48,3 +48,8 @@ runs:
   - { name: als-start, group: E, base: input-dropout, change: { item_init: als } }
   # the two changes that helped, together
   - { name: dropout-0.4+full-softmax, group: D, base: dropout+full-softmax, change: { input_dropout: 0.4 } }
+  # the two finalists with a second and a third seed
+  - { name: dropout+full-softmax-seed2, group: seeds, base: dropout+full-softmax, seed: 1337 }
+  - { name: dropout-0.4-seed2, group: seeds, base: dropout-0.4, seed: 1337 }
+  - { name: dropout+full-softmax-seed3, group: seeds, base: dropout+full-softmax, seed: 2024 }
+  - { name: dropout-0.4-seed3, group: seeds, base: dropout-0.4, seed: 2024 }

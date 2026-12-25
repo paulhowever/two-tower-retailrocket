@@ -93,3 +93,10 @@ Times are Moscow time on 2026-12-25; each change was made before the runs it is 
   - The table names the commit that each run used. The commits of the runs `both+linear` and `content`
     and of the first runs after them were pushed only after those runs had started; they were not
     changed in between. From now on a commit is pushed before a run starts.
+- **14:27**. Seen by then: every run from `v1` to `dropout-0.4+full-softmax`; the last was in its fifth
+  epoch.
+  - The search stops: on top of `input-dropout`, the groups E (start from ALS vectors) and H (inner
+    product) and the further changes of D moved Recall@100 by less than 0.003.
+  - Two finalists get a second and a third seed (1337, 2024): `dropout-0.4`, which has the highest
+    Recall@100, and `dropout+full-softmax`, which is within 0.003 of it with a higher NDCG@10. Between
+    them the rule above decides on the means over three seeds, with one common epoch per finalist.
