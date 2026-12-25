@@ -9,7 +9,7 @@ import torch
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
-from twotower import pipeline, search
+from twotower import pipeline, search, version2
 from twotower.data.dataset import NextItemPairs
 from twotower.data.features import build_item_features, properties_as_of
 from twotower.data.splits import UnifiedSplits
@@ -106,3 +106,48 @@ def test_plan_of_the_search_is_valid():
     v1 = OmegaConf.load(CONFIGS / "tuning" / "default.yaml").two_tower.defaults
     chosen = {**v1, "encoder": "gru", "lr": 0.003}  # what version 1 selected
     assert {key: plan["start"][key] for key in chosen} == chosen
+
+
+def test_fusion_adds_votes_and_keeps_items_unique():
+    first, second = np.array([[1, 2, 3]]), np.array([[4, 2, 0]])
+    assert version2.fuse(first, second, 0.5, 4)[0].tolist()[:1] == [2]  # in both lists
+    assert sorted(version2.fuse(first, second, 0.5, 4)[0].tolist()) == [1, 2, 3, 4]
+    assert version2.fuse(first, second, 0.9, 3)[0].tolist() == [2, 1, 3]
+    assert version2.fuse(first, second, 0.5, 6)[0].tolist().count(0) == 2
+
+
+def test_second_reading(cfg, monkeypatch):
+    search.search(cfg)
+    version2.tune_hybrid(cfg, "all-options")
+    version2.tuning_slices(cfg, {"two_tower": "small", "two_tower_v2": "all-options"})
+    opened = []
+    read = pd.read_parquet
+    monkeypatch.setattr(pd, "read_parquet", lambda path: opened.append(Path(path)) or read(path))
+    pipeline.tune_two_tower(cfg)
+    pipeline.train_final(cfg)
+    version2.train(cfg)
+    for version in (1, 2):
+        pipeline.build_indexes(cfg, version)
+    held_out = [p for p in opened if p.name == "holdout.parquet"]
+    assert {p.parent.name for p in held_out} == {"tune"}  # refits do not open the test sessions
+
+    pipeline.evaluate(cfg)
+    version2.evaluate(cfg)
+    first = pd.read_csv(pipeline.reports_dir(cfg) / "comparison.csv", index_col="model")
+    second = pd.read_csv(pipeline.v2_reports_dir(cfg) / "comparison.csv", index_col="model")
+    assert list(second.index) == [*first.index, "two_tower_v2", "hybrid"]
+    pd.testing.assert_frame_equal(first, second.loc[first.index])
+    differences = pd.read_csv(pipeline.v2_reports_dir(cfg) / "differences.csv")
+    overall = differences[differences["grouping"] == "all sessions"]
+    for _, row in overall.iterrows():
+        expected = second.loc[row["model"], row["metric"]] - second.loc[row["minus"], row["metric"]]
+        assert row["difference"] == pytest.approx(expected, abs=2e-6)
+
+
+def test_second_reading_is_refused_when_there_is_one(cfg, tmp_path):
+    real = OmegaConf.merge(cfg, {"data": {"source": "kaggle"}, "paths": {"reports_dir": tmp_path}})
+    out = pipeline.v2_reports_dir(real)
+    out.mkdir(parents=True)
+    (out / "lists.npz").touch()
+    with pytest.raises(RuntimeError, match="already read"):
+        version2.evaluate(real)

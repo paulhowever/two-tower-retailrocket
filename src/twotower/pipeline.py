@@ -53,8 +53,9 @@ def fold_dir(cfg, fold: str) -> Path:
     return Path(cfg.paths.processed_dir) / cfg.data.name / fold
 
 
-def model_dir(cfg, seed: int) -> Path:
-    return Path(cfg.paths.artifacts_dir) / "model" / cfg.data.name / f"seed_{seed}"
+def model_dir(cfg, seed: int, version: int = 1) -> Path:
+    name = cfg.data.name if version == 1 else f"{cfg.data.name}_v{version}"
+    return Path(cfg.paths.artifacts_dir) / "model" / name / f"seed_{seed}"
 
 
 def reports_dir(cfg) -> Path:
@@ -276,49 +277,54 @@ def tune_two_tower(cfg) -> None:
 # --------------------------------------------------------------------------- refit on fold "final"
 
 
-def train_final(cfg) -> None:
+def train_final(cfg, choice: dict | None = None, version: int = 1) -> None:
     """Refit the selected two-tower configuration on train + val, once per seed."""
     device = resolve_device(cfg.device)
-    splits = UnifiedSplits.load(fold_dir(cfg, "final"))
-    choice = load_selected(cfg, "two_tower")
+    splits = UnifiedSplits.load(fold_dir(cfg, "final"), with_holdout=False)
+    choice = choice or load_selected(cfg, "two_tower")
     configs = split_choice(cfg, choice)
+    inputs = training_inputs(cfg, "final", splits, choice)
     for seed in cfg.final_seeds:
         print(f"[train] seed {seed} {choice}", flush=True)
         model, _ = train_two_tower(
-            splits, *configs, seed=seed, device=device, stop_after=choice["best_epoch"]
+            splits, *configs, seed=seed, device=device, stop_after=choice["best_epoch"], **inputs
         )
-        out = model_dir(cfg, seed)
+        out = model_dir(cfg, seed, version)
         out.mkdir(parents=True, exist_ok=True)
         torch.save(model.state_dict(), out / "model_state.pt")
         OmegaConf.save(configs[0], out / "model_cfg.yaml")
 
 
-def load_trained_model(cfg, splits: UnifiedSplits, seed: int, device: str) -> TwoTowerModel:
-    out = model_dir(cfg, seed)
-    model = TwoTowerModel(OmegaConf.load(out / "model_cfg.yaml"), splits.vocab)
-    model.load_state_dict(torch.load(out / "model_state.pt", map_location=device))
-    return model.to(device).eval()
+def load_trained_model(
+    cfg, splits: UnifiedSplits, seed: int, device: str, version: int = 1
+) -> TwoTowerModel:
+    out = model_dir(cfg, seed, version)
+    state = torch.load(out / "model_state.pt", map_location="cpu")
+    model_cfg = OmegaConf.load(out / "model_cfg.yaml")
+    return TwoTowerModel.from_state(model_cfg, splits.vocab, state).to(device)
 
 
-def _weights_hash(cfg, seed: int) -> str:
-    return hashlib.sha256((model_dir(cfg, seed) / "model_state.pt").read_bytes()).hexdigest()
+def _weights_hash(cfg, seed: int, version: int) -> str:
+    weights = model_dir(cfg, seed, version) / "model_state.pt"
+    return hashlib.sha256(weights.read_bytes()).hexdigest()
 
 
-def build_indexes(cfg) -> None:
+def build_indexes(cfg, version: int = 1) -> None:
     device = resolve_device(cfg.device)
-    splits = UnifiedSplits.load(fold_dir(cfg, "final"))
+    splits = UnifiedSplits.load(fold_dir(cfg, "final"), with_holdout=False)
     for seed in cfg.final_seeds:
-        index = build_item_index(load_trained_model(cfg, splits, seed, device), cfg.index)
-        path = model_dir(cfg, seed) / "item.index"
+        model = load_trained_model(cfg, splits, seed, device, version)
+        index = build_item_index(model, cfg.index)
+        path = model_dir(cfg, seed, version) / "item.index"
         index.save(path)
-        path.with_suffix(".sha256").write_text(_weights_hash(cfg, seed))
+        path.with_suffix(".sha256").write_text(_weights_hash(cfg, seed, version))
         print(f"[index] {cfg.index.factory} over {index.item_ids.size} items -> {path}")
 
 
-def load_index(cfg, seed: int) -> FaissIndex:
+def load_index(cfg, seed: int, version: int = 1) -> FaissIndex:
     """Load the index of a seed; refuse one that was built from other weights."""
-    path = model_dir(cfg, seed) / "item.index"
-    if path.with_suffix(".sha256").read_text() != _weights_hash(cfg, seed):
+    path = model_dir(cfg, seed, version) / "item.index"
+    if path.with_suffix(".sha256").read_text() != _weights_hash(cfg, seed, version):
         raise RuntimeError(f"{path} was built from other weights; run `make index` again")
     return FaissIndex.load(path)
 

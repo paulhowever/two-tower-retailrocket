@@ -21,9 +21,8 @@ class RetrievalService:
         bundle_dir = Path(bundle_dir)
         model_cfg = OmegaConf.create(json.loads((bundle_dir / "model_cfg.json").read_text()))
         self.vocab = Vocab.load(bundle_dir / "vocab")
-        self.model = TwoTowerModel(model_cfg, self.vocab).to(device)
-        self.model.load_state_dict(torch.load(bundle_dir / "model_state.pt", map_location=device))
-        self.model.eval()
+        state = torch.load(bundle_dir / "model_state.pt", map_location=device)
+        self.model = TwoTowerModel.from_state(model_cfg, self.vocab, state).to(device)
         self.index = FaissIndex.load(bundle_dir / "item.index")
         self.device = device
         self.idx2item = {idx: raw for raw, idx in self.vocab.item2idx.items()}

@@ -53,6 +53,9 @@ smoke: ## Every stage on a small synthetic set (no Kaggle account needed), used 
 	$(RUN) python scripts/build_index.py $(SMOKE)
 	$(RUN) python scripts/evaluate.py $(SMOKE)
 	$(RUN) python scripts/compare_slices.py $(SMOKE)
+	$(RUN) python scripts/v2_train.py $(SMOKE)
+	$(RUN) python scripts/v2_index.py $(SMOKE)
+	$(RUN) python scripts/v2_evaluate.py $(SMOKE)
 
 test: ## Run the test suite with coverage
 	$(RUN) pytest

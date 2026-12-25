@@ -41,6 +41,20 @@ class TwoTowerModel(nn.Module):
     def encode_item(self, item_idx: torch.Tensor) -> torch.Tensor:
         return self.item_tower(item_idx, self.item_categories[item_idx])
 
+    @classmethod
+    def from_state(cls, model_cfg, vocab: Vocab, state: dict) -> TwoTowerModel:
+        """Rebuild a saved model; its item content, if any, is part of the saved state."""
+        features = None
+        if model_cfg.get("content_dim", 0):
+            features = ItemFeatures(
+                parents=state["embedding.parents"].cpu().numpy(),
+                n_parents=len(state["embedding.parent_emb.weight"]),
+                content=state["embedding.content"].cpu().numpy(),
+            )
+        model = cls(model_cfg, vocab, features)
+        model.load_state_dict(state)
+        return model.eval()
+
     @torch.no_grad()
     def encode_all_items(self, batch_size: int = 8192) -> np.ndarray:
         """Catalogue embeddings ``[n_items, d]``; row ``i`` is item index ``i``, row 0 is zeros."""

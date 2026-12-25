@@ -80,25 +80,27 @@ def slice_table(per_session: dict[str, pd.DataFrame], slices: dict, cfg) -> pd.D
     return pd.DataFrame(rows).set_index("grouping")
 
 
-def overlap_table(per_session: dict[str, pd.DataFrame], cfg) -> pd.DataFrame:
-    """Shares of sessions found by the two-tower model and by each other model.
+def overlap_table(
+    per_session: dict[str, pd.DataFrame], cfg, model: str = "two_tower"
+) -> pd.DataFrame:
+    """Shares of sessions found by ``model`` and by each other model.
 
-    With several seeds the two-tower model counts as finding a target when most seeds do.
+    With several seeds a model counts as finding a target when most seeds do.
     """
     found = {
         name: scores[f"recall@{cfg.eval.primary_k_recall}"].to_numpy() > 0.5
         for name, scores in per_session.items()
     }
-    ours = found.pop("two_tower")
+    ours = found.pop(model)
     rows = [
         {
-            "model": name,
+            "model": other,
             "both": float((ours & theirs).mean()),
-            "only two_tower": float((ours & ~theirs).mean()),
+            f"only {model}": float((ours & ~theirs).mean()),
             "only this model": float((~ours & theirs).mean()),
             "neither": float((~ours & ~theirs).mean()),
         }
-        for name, theirs in found.items()
+        for other, theirs in found.items()
     ]
     return pd.DataFrame(rows).set_index("model")
 
@@ -145,4 +147,37 @@ def slice_differences(
                 "high": high,
             }
         )
+    return pd.DataFrame(rows).set_index("model")
+
+
+def difference_table(
+    protocol: EvaluationProtocol,
+    per_session: dict[str, pd.DataFrame],
+    slices: dict,
+    pairs: list[tuple[str, str]],
+    cfg,
+) -> pd.DataFrame:
+    """Paired bootstrap differences of the per-session scores (means over seeds).
+
+    Both headline metrics on all sessions for every pair, the primary recall of the slices for the
+    first pair only.
+    """
+    recall, ndcg = f"recall@{cfg.eval.primary_k_recall}", f"ndcg@{cfg.eval.primary_k_ndcg}"
+    everything = np.ones(len(protocol.eval_set.targets), dtype=bool)
+    jobs = [(*pair, m, "all sessions", "", everything) for pair in pairs for m in (recall, ndcg)]
+    jobs += [
+        (*pairs[0], recall, grouping, name, mask)
+        for grouping, masks in slices.items()
+        for name, mask in masks.items()
+        if mask.any()
+    ]
+    rows = []
+    for model, other, metric, grouping, name, mask in jobs:
+        values = np.column_stack([per_session[m][metric][mask] for m in (model, other)])
+        users = protocol.eval_set.user_ids[mask]
+        samples = user_bootstrap(values, users, cfg.eval.bootstrap_resamples, seed=cfg.seed)
+        low, high = interval(samples[:, 0] - samples[:, 1])
+        row = {"model": model, "minus": other, "metric": metric, "grouping": grouping}
+        row |= {"slice": name, "difference": float((values[:, 0] - values[:, 1]).mean())}
+        rows.append(row | {"low": low, "high": high})
     return pd.DataFrame(rows).set_index("model")
