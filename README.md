@@ -28,8 +28,9 @@ A personal project. Code first written in July 2026, first run on real data in D
   ALS (`implicit`).
 - **One evaluation** for all of them: temporal folds, targets that are new to the session, paired
   bootstrap over visitors, error analysis by slices.
-- A small FastAPI service, also as a Docker image, that answers from an exported model. Its speed was
-  not measured and it has never served real traffic.
+- A small FastAPI service that answers from an exported model, covered by tests. It has never served
+  real traffic and its speed was not measured. The Docker image was built and called once, with a
+  model trained on synthetic data; it was not rebuilt after the last change of the GRU encoder.
 
 ```
 context items ─► embeddings ─► session encoder ─► MLP ─► unit vector ─┐

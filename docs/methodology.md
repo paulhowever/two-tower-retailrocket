@@ -55,3 +55,4 @@ December 2026 needed these corrections:
 - Baselines had fixed parameters, and co-visitation lists could be shorter than 100.
 - The per-epoch check used the first 5000 validation sessions, i.e. the earliest days.
 - An index built from older weights could be used with a newer model without a warning.
+- The GRU used packed sequences, which on Apple GPUs filled the memory and slowed training down.

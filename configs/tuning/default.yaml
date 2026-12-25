@@ -8,7 +8,7 @@ baselines: # full grid per baseline
   als: # after a first look with 64-256 factors: alpha 1-10 is far worse, regularization hardly matters
     factors: [128, 256, 512]
     regularization: [0.1]
-    alpha: [100.0, 300.0, 1000.0]
+    alpha: [30.0, 100.0, 300.0, 1000.0]
 
 # Stage 1: every entry is trained. Stage 2: every entry changes the stage-1 winner.
 two_tower:
