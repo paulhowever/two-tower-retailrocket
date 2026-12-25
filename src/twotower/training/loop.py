@@ -57,7 +57,10 @@ def train_two_tower(
             model.embedding.item_emb.weight.copy_(torch.from_numpy(item_init))
     model = model.to(device)
     pairs = NextItemPairs.from_sessions(
-        splits.train, model_cfg.max_len, training_cfg.get("both_directions", False)
+        splits.train,
+        model_cfg.max_len,
+        both_directions=training_cfg.get("both_directions", False),
+        half_life_days=training_cfg.get("half_life_days"),
     )
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=training_cfg.lr, weight_decay=training_cfg.weight_decay
@@ -82,6 +85,7 @@ def train_two_tower(
         epoch_loss = torch.zeros((), device=device)
         for batch in pairs.batches(training_cfg.batch_size, rng):
             batch = {key: value.to(device) for key, value in batch.items()}
+            weight = batch["weight"] if training_cfg.get("half_life_days") else None
             query = model.encode_query(batch["item_seq"], batch["mask"])
             if full_catalogue:
                 loss = full_catalogue_softmax(
@@ -90,6 +94,7 @@ def train_two_tower(
                     batch["item_seq"],
                     batch["target"],
                     temperature=loss_cfg.temperature,
+                    weight=weight,
                 )
             else:
                 candidate_ids = batch["target"]
@@ -102,6 +107,7 @@ def train_two_tower(
                     candidate_ids,
                     batch["target"],
                     temperature=loss_cfg.temperature,
+                    weight=weight,
                     log_q=log_q,
                 )
             optimizer.zero_grad()

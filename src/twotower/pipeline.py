@@ -172,7 +172,7 @@ def tune_baselines(cfg) -> None:
 MODEL_KEYS = ("embedding_dim", "category_dim", "content_dim", "head", "last_item_skip")
 MODEL_KEYS += ("mlp_hidden", "gru_hidden", "dropout", "input_dropout")
 TRAINING_KEYS = ("lr", "batch_size", "epochs", "warmup_steps", "weight_decay", "both_directions")
-TRAINING_KEYS += ("early_stopping_patience",)
+TRAINING_KEYS += ("early_stopping_patience", "half_life_days")
 LOSS_KEYS = ("temperature", "logq_correction", "mns_ratio", "full_catalogue")
 
 

@@ -23,6 +23,7 @@ start:
   warmup_steps: 500
   weight_decay: 0.00001
   early_stopping_patience: 3
+  half_life_days: null # older pairs count less, null = all the same
 runs:
   - { name: v1, group: diagnosis }
   - { name: v1-seed2, group: diagnosis, base: v1, seed: 1337 }

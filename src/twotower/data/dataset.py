@@ -37,24 +37,39 @@ class NextItemPairs:
     context: np.ndarray  # [N, max_len], right-padded with PAD_IDX
     lengths: np.ndarray  # [N]
     target: np.ndarray  # [N]
+    weight: np.ndarray  # [N], 1 unless older sessions count less
 
     @classmethod
     def from_sessions(
-        cls, sessions: pd.DataFrame, max_len: int, both_directions: bool = False
+        cls,
+        sessions: pd.DataFrame,
+        max_len: int,
+        both_directions: bool = False,
+        half_life_days: float | None = None,
     ) -> NextItemPairs:
-        contexts, targets = [], []
+        """With ``half_life_days`` a pair loses half of its weight per so many days of age."""
+        contexts, targets, weights = [], [], []
+        by_session = np.ones(len(sessions), dtype=np.float32)
+        if half_life_days:
+            age_days = (sessions["last_ts"].max() - sessions["last_ts"].to_numpy()) / 86_400_000
+            by_session = (0.5 ** (age_days / half_life_days)).astype(np.float32)
+            by_session /= by_session.mean()
         seqs = [list(seq) for seq in sessions["item_seq"]]
         if both_directions:
             seqs += [seq[::-1] for seq in seqs]
-        for seq in seqs:
+            by_session = np.tile(by_session, 2)
+        for seq, session_weight in zip(seqs, by_session, strict=True):
             seen = {seq[0]} if seq else set()
             for pos in range(1, len(seq)):
                 if seq[pos] not in seen:
                     seen.add(seq[pos])
                     contexts.append(seq[max(0, pos - max_len) : pos])
                     targets.append(seq[pos])
+                    weights.append(session_weight)
         context, lengths = pad_sequences(contexts, max_len)
-        return cls(context, lengths, np.array(targets, dtype=np.int64))
+        return cls(
+            context, lengths, np.array(targets, dtype=np.int64), np.array(weights, dtype=np.float32)
+        )
 
     def __len__(self) -> int:
         return len(self.target)
@@ -68,6 +83,7 @@ class NextItemPairs:
             yield {
                 **to_model_input(self.context[rows], self.lengths[rows]),
                 "target": torch.from_numpy(self.target[rows]),
+                "weight": torch.from_numpy(self.weight[rows]),
             }
 
 

@@ -14,6 +14,12 @@ import torch.nn.functional as F
 _NEG_INF = float("-inf")
 
 
+def _weighted_cross_entropy(logits, labels, weight) -> torch.Tensor:
+    if weight is None:
+        return F.cross_entropy(logits, labels)
+    return (weight * F.cross_entropy(logits, labels, reduction="none")).mean()
+
+
 def in_batch_sampled_softmax(
     query_emb: torch.Tensor,  # [B, d], L2-normalized
     candidate_emb: torch.Tensor,  # [C, d], L2-normalized (C = B + M)
@@ -22,6 +28,7 @@ def in_batch_sampled_softmax(
     temperature: float,
     log_q: torch.Tensor | None = None,  # [n_items] or None to disable the correction
     mask_accidental_hits: bool = True,
+    weight: torch.Tensor | None = None,  # [B], default: every pair counts the same
 ) -> torch.Tensor:
     """Return the mean sampled-softmax cross-entropy loss over the batch."""
     b = query_emb.size(0)
@@ -39,7 +46,7 @@ def in_batch_sampled_softmax(
         logits = logits.masked_fill(accidental, _NEG_INF)
 
     labels = torch.arange(b, device=query_emb.device)
-    return F.cross_entropy(logits, labels)
+    return _weighted_cross_entropy(logits, labels, weight)
 
 
 def full_catalogue_softmax(
@@ -48,6 +55,7 @@ def full_catalogue_softmax(
     context: torch.Tensor,  # [B, L] item indices of the context, 0 where padded
     target_ids: torch.Tensor,  # [B]
     temperature: float,
+    weight: torch.Tensor | None = None,  # [B]
 ) -> torch.Tensor:
     """Cross-entropy over every catalogue item that is not in the context.
 
@@ -57,4 +65,4 @@ def full_catalogue_softmax(
     logits = (query_emb @ item_emb.t()) / temperature
     excluded = torch.zeros_like(logits, dtype=torch.bool).scatter_(1, context, True)
     excluded[:, 0] = True
-    return F.cross_entropy(logits.masked_fill(excluded, _NEG_INF), target_ids)
+    return _weighted_cross_entropy(logits.masked_fill(excluded, _NEG_INF), target_ids, weight)

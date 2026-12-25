@@ -71,4 +71,9 @@ value before the cut.
 
 ## Changes to this protocol
 
-None so far.
+- 13:25, before any run with it: candidate G added, older sessions count less in the loss (a half-life
+  in days). The fit part covers about 107 days and the shop's offer changes; ALS and co-visitation
+  treat all days alike.
+- 13:25: C is tried before D and E. Without any training, the 100 items closest to the last context
+  item by property words hold the target in about half of the tuning sessions, most often for rare
+  targets. That is a strong hint for C.
