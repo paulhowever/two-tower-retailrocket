@@ -118,7 +118,7 @@ def slice_scores(protocol: EvaluationProtocol, slices: dict, lists: np.ndarray) 
 
 
 def search(cfg, only: list[str] | None = None) -> None:
-    device = resolve_device(cfg.device)
+    device, code = resolve_device(cfg.device), _commit()
     splits = UnifiedSplits.load(fold_dir(cfg, FOLD))
     protocol = EvaluationProtocol(splits, cfg.eval)
     slices = build_slices(splits, protocol.eval_set, cfg.eval.slices)
@@ -179,7 +179,7 @@ def search(cfg, only: list[str] | None = None) -> None:
         row |= {
             "minutes": round((time.perf_counter() - started) / 60, 1),
             "finished": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "code": _commit(),
+            "code": code,
         }
         _append(cfg, row)
         print(f"[search] {row}", flush=True)
