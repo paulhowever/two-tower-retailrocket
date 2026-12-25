@@ -11,6 +11,7 @@ defaults:
 
 seed: 42 # tuning runs
 final_seeds: [42, 1337, 2024] # the chosen two-tower configuration is refitted once per seed
+serve_version: 2 # which two-tower model `make serve` exports
 device: auto # auto -> cuda | mps | cpu
 
 paths:

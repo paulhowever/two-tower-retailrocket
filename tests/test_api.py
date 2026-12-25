@@ -1,12 +1,14 @@
 """Serving API contract: build a tiny bundle from an untrained model and hit the endpoints."""
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from omegaconf import OmegaConf
 
 
-@pytest.fixture()
-def client(mini_splits, tmp_path, monkeypatch):
+@pytest.fixture(params=["version 1", "version 2"])
+def client(request, mini_splits, tmp_path, monkeypatch):
+    from twotower.data.features import ItemFeatures
     from twotower.index.build import build_item_index
     from twotower.models.two_tower import TwoTowerModel
     from twotower.serving.export import export_bundle
@@ -23,7 +25,13 @@ def client(mini_splits, tmp_path, monkeypatch):
             "max_len": 20,
         }
     )
-    model = TwoTowerModel(model_cfg, mini_splits.vocab)
+    features = None
+    if request.param == "version 2":  # the bundle has to carry the item content
+        model_cfg = OmegaConf.merge(model_cfg, {"content_dim": 8, "head": "linear"})
+        n_items = mini_splits.vocab.n_items
+        content = np.random.default_rng(0).normal(size=(n_items, 4)).astype(np.float32)
+        features = ItemFeatures(np.ones((n_items, 2), dtype=np.int64), 2, content)
+    model = TwoTowerModel(model_cfg, mini_splits.vocab, features)
     index = build_item_index(model)
     bundle = tmp_path / "serving"
     export_bundle(model, model_cfg, mini_splits.vocab, index, bundle)
