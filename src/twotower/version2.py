@@ -7,6 +7,8 @@ those of the first reading, so their numbers are the same.
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pandas as pd
 from omegaconf import OmegaConf
@@ -66,29 +68,60 @@ def tuning_lists(cfg, run: str) -> np.ndarray:
         return saved["lists"].astype(np.int64)
 
 
-def tune_hybrid(cfg, run: str) -> pd.DataFrame:
-    """Every weight and partner for the hybrid of ``run``, on the tuning fold."""
+def compare_seeds(cfg, candidates: dict[str, list[str]]) -> pd.DataFrame:
+    """Mean scores per epoch over the runs of each candidate that differ only in the seed.
+
+    The epoch is the same for all seeds of a candidate, as it is in the refit.
+    """
+    recall, ndcg = f"recall@{cfg.eval.primary_k_recall}", f"ndcg@{cfg.eval.primary_k_ndcg}"
+    rows = []
+    for name, runs in candidates.items():
+        histories = [
+            json.loads((work_dir(cfg) / run / "run.json").read_text())["history"] for run in runs
+        ]
+        for records in zip(*histories, strict=False):  # up to the shortest run
+            scores = [record[recall] for record in records]
+            row = {"candidate": name, "epoch": records[0]["epoch"], "seeds": len(runs)}
+            row |= {recall: np.mean(scores), "lowest": min(scores), "highest": max(scores)}
+            rows.append(row | {ndcg: np.mean([record[ndcg] for record in records])})
+    table = pd.DataFrame(rows)
+    best = table.groupby("candidate")[recall].transform("max")
+    table["best epoch"] = table[recall] == best
+    write_table(table.set_index("candidate"), pipeline.v2_reports_dir(cfg) / "tuning_seeds.csv")
+    return table
+
+
+def tune_hybrid(cfg, runs: list[str]) -> pd.DataFrame:
+    """Every weight and partner for the hybrid, on the tuning fold; mean over ``runs`` (seeds)."""
     splits = UnifiedSplits.load(pipeline.fold_dir(cfg, "tune"))
     protocol = EvaluationProtocol(splits, cfg.eval)
-    baselines, ours = baseline_lists(cfg, splits, protocol), tuning_lists(cfg, run)
+    baselines = baseline_lists(cfg, splits, protocol)
+    ours = [tuning_lists(cfg, run) for run in runs]
     rows = []
     for partner in ("als", "covisitation"):
         for weight in WEIGHTS:
-            fused = fuse(ours, baselines[partner], weight, protocol.k_max)
-            rows.append({"partner": partner, "weight": weight, **protocol.primary(fused)})
+            scores = [
+                protocol.primary(fuse(lists, baselines[partner], weight, protocol.k_max))
+                for lists in ours
+            ]
+            means = pd.DataFrame(scores).mean().to_dict()
+            rows.append({"partner": partner, "weight": weight, **means})
     table = pd.DataFrame(rows)
     table["selected"] = table.index == table[f"recall@{cfg.eval.primary_k_recall}"].idxmax()
     write_table(table.set_index("partner"), pipeline.v2_reports_dir(cfg) / "tuning_hybrid.csv")
     return table
 
 
-def tuning_slices(cfg, runs: dict[str, str]) -> pd.DataFrame:
-    """Slices of the tuning fold for the baselines and for saved runs ``{column: run}``."""
+def tuning_slices(cfg, runs: dict[str, list[str]]) -> pd.DataFrame:
+    """Slices of the tuning fold for the baselines and for saved runs ``{column: runs}`` (means)."""
     splits = UnifiedSplits.load(pipeline.fold_dir(cfg, "tune"))
     protocol = EvaluationProtocol(splits, cfg.eval)
-    lists = baseline_lists(cfg, splits, protocol)
-    lists |= {column: tuning_lists(cfg, run) for column, run in runs.items()}
-    per_session = {name: protocol.per_session(rows) for name, rows in lists.items()}
+    lists = {name: [rows] for name, rows in baseline_lists(cfg, splits, protocol).items()}
+    lists |= {column: [tuning_lists(cfg, run) for run in names] for column, names in runs.items()}
+    per_session = {
+        name: sum(protocol.per_session(rows) for rows in seeds) / len(seeds)
+        for name, seeds in lists.items()
+    }
     table = slice_table(per_session, build_slices(splits, protocol.eval_set, cfg.eval.slices), cfg)
     write_table(table, pipeline.v2_reports_dir(cfg) / "tuning_slices.csv")
     return table

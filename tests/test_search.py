@@ -118,8 +118,9 @@ def test_fusion_adds_votes_and_keeps_items_unique():
 
 def test_second_reading(cfg, monkeypatch):
     search.search(cfg)
-    version2.tune_hybrid(cfg, "all-options")
-    version2.tuning_slices(cfg, {"two_tower": "small", "two_tower_v2": "all-options"})
+    version2.compare_seeds(cfg, {"tiny": ["small", "small"]})
+    version2.tune_hybrid(cfg, ["all-options"])
+    version2.tuning_slices(cfg, {"two_tower": ["small"], "two_tower_v2": ["all-options"]})
     opened = []
     read = pd.read_parquet
     monkeypatch.setattr(pd, "read_parquet", lambda path: opened.append(Path(path)) or read(path))
