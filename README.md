@@ -11,8 +11,11 @@ are opened together?
 **Version 1 lost to ALS, version 2 beats it by a small margin.** The two-tower model of version 2 puts the
 target into the list of 100 in 75.3% of the test sessions, matrix factorization (ALS) in 74.0%, version 1
 in 69.1%. The lead of version 2 over ALS is 0.0129 in Recall@100, 95% interval [0.0095, 0.0168], and it also
-orders the top of the list better: NDCG@10 is higher by 0.0252 [0.0221, 0.0283]. Part of this comes from
-item properties, which ALS does not use.
+orders the top of the list better: NDCG@10 is higher by 0.0252 [0.0221, 0.0283].
+
+**The lead in Recall@100 rests on item properties**, which ALS does not use. On the tuning data the same
+model without them has 0.7432 against 0.7473 for ALS; with them 0.7577. So this shows what a two-tower
+model gains from a source that plain ALS cannot take in, not that its way of learning is better.
 
 <!-- generated: v2 headline -->
 | Model | Recall@100 | NDCG@10 | Two-tower v2 minus model, Recall@100 |
@@ -59,8 +62,8 @@ All on the tuning fold, Recall@100, where ALS has 0.7473 and version 1 has 0.690
 | Dropout on the item vectors | 0.7573 |
 | Softmax over the whole catalogue instead of sampled negatives | 0.7577 |
 
-Without item content version 2 stays behind ALS on this fold. These scores are optimistic, because runs
-were compared on the same data. What did not help is in the [results](docs/results.md#every-run-of-version-2).
+The last step also halved the batch, to save memory; its gain is in NDCG@10. These scores are optimistic,
+because runs were compared on the same data. What did not help is in the [results](docs/results.md#every-run-of-version-2).
 
 ## What is inside
 
@@ -117,8 +120,7 @@ the CSV files in `artifacts/reports/`; `tests/test_readme_numbers.py` checks tha
 
 - Items with fewer than 5 events before the cut are not in the catalogue, so new items are not tested.
 - One shop, one test period of about two weeks, offline data only.
-- ALS has no access to item properties; version 2 has. Part of its result comes from more data, not from
-  a better method. How much is in the [table of runs](docs/results.md#every-run-of-version-2).
+- ALS does not see item properties, version 2 does. A matrix factorization that uses them was not tried.
 - Results on MPS or CUDA are not bit-for-bit repeatable, so a rerun will differ slightly.
 
 ## Data and licence

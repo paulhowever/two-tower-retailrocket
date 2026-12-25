@@ -31,7 +31,9 @@ In brackets: 95% bootstrap intervals over visitors.
 - On the tuning fold the finalists had shown 0.7560 for version 2 and 0.7638 for the hybrid. Both are a
   little lower here, and so is ALS.
 - **This is not a comparison of methods alone.** Version 2 sees item properties, ALS does not. On the
-  tuning fold the best run without them stayed behind ALS. ALS with item content was not tried.
+  tuning fold the chosen model without them is behind ALS in Recall@100, 0.7432 against 0.7473, and ahead
+  in NDCG@10, 0.2632 against 0.2504 (one seed, run after the test reading as an explanation). ALS with item
+  content was not tried.
 
 The evaluation ran once, without errors, on 2026-12-25 at 15:17. The configuration, the number of epochs
 and the hybrid had been fixed in commit `c9fa291` at 15:03. The baselines and version 1 were not fitted
@@ -226,6 +228,7 @@ picked on this same fold, so all of them are optimistic.
 | seeds | dropout-0.4-seed2 | dropout-0.4 | seed 1337 | 3 | 0.7590 | 0.2636 | 0.6508 | 0.7862 | 0.8632 | 0.7832 |
 | seeds | dropout+full-softmax-seed3 | dropout+full-softmax | seed 2024 | 2 | 0.7558 | 0.2709 | 0.6470 | 0.7826 | 0.8622 | 0.7798 |
 | seeds | dropout-0.4-seed3 | dropout-0.4 | seed 2024 | 5 | 0.7567 | 0.2711 | 0.6441 | 0.7857 | 0.8638 | 0.7808 |
+| explanation | without-content | dropout+full-softmax | content_dim=0 | 2 | 0.7432 | 0.2632 | 0.6237 | 0.7721 | 0.8611 | 0.7673 |
 <!-- end -->
 
 What helped, in the order of the search:
@@ -239,15 +242,17 @@ What helped, in the order of the search:
 | + input dropout | 0.7573 | 0.2652 |
 | + softmax over the whole catalogue | 0.7577 | 0.2719 |
 
-ALS has 0.7473 and 0.2504 on this fold. Without item content the best run of version 2 is still behind
-it in Recall@100: 0.7349. The last step does not change Recall@100, only the order at the top of the list.
+ALS has 0.7473 and 0.2504 on this fold. The last step does not change Recall@100, only the order at the
+top of the list; it also halved the batch, to save memory, so two settings changed at once. The run
+`without-content` is the chosen model without item properties: 0.7432, behind ALS. It was made after the
+second test reading, to explain the result, and nothing was chosen by it.
 
 What did not help (less than 0.003, or worse): a weight for recent sessions, a learning rate of 0.001, a
 shorter schedule, wider id embeddings, inner product instead of cosine, id vectors that start from ALS.
 Since the start from ALS did not help, no vector of the chosen model comes from ALS.
 
 One run was stopped a few seconds after its start, before any score, to start it again from a better
-base; the table names it. The seeds in the last rows were added to check the two finalists.
+base; the table names it. The rows of the group "seeds" check the two finalists.
 
 ### Choice between the finalists
 
