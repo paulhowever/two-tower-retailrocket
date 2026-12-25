@@ -117,3 +117,9 @@ Fixed on 2026-12-25 at 15:03, before the second reading of the test period:
 The test period was read at 15:17 and nothing was chosen after it. One run was added on the tuning fold to
 explain the result, not to choose anything: the chosen configuration without item content
 (`without-content`). It is a row of the tuning table like all the others.
+
+**A mistake to know about:** the tables of version 2 were first committed after the second reading. The
+ignore rules of the repository covered their folder, and this was noticed only then. The plan of the runs,
+the rule and the final choice were pushed before the reading (`c9fa291`), so Git shows that the choice came
+first. For the tuning scores behind it there is only the time and commit in each row of the table, not an
+earlier commit of the table itself.

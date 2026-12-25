@@ -1,0 +1,12 @@
+quantity,value
+items with 5-19 fit events,30009.0
+"training pairs, one direction",379615.0
+"items with 5-19 events that are never a target, one direction",0.179813
+"items with 5-19 events that are a target less than 3 times, one direction",0.422173
+"training pairs, both directions",759230.0
+"items with 5-19 events that are never a target, both directions",0.067746
+"items with 5-19 events that are a target less than 3 times, both directions",0.207538
+"held-out sessions with the pair (context item, target) in fit data",0.546996
+held-out sessions with that pair only in the opposite order,0.100796
+target among the 100 items closest by content to the last one,0.508038
+the same for targets with 5-19 events,0.540363

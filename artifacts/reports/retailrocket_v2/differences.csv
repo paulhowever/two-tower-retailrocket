@@ -1,0 +1,20 @@
+model,minus,metric,grouping,slice,difference,low,high
+two_tower_v2,als,recall@100,all sessions,,0.012905,0.009495,0.016758
+two_tower_v2,als,ndcg@10,all sessions,,0.025163,0.022119,0.028338
+two_tower_v2,two_tower,recall@100,all sessions,,0.061537,0.057655,0.065391
+two_tower_v2,two_tower,ndcg@10,all sessions,,0.070847,0.067388,0.074463
+hybrid,als,recall@100,all sessions,,0.020011,0.017316,0.022894
+hybrid,als,ndcg@10,all sessions,,0.021331,0.01955,0.023147
+hybrid,two_tower_v2,recall@100,all sessions,,0.007106,0.004947,0.009225
+hybrid,two_tower_v2,ndcg@10,all sessions,,-0.003831,-0.005932,-0.001789
+two_tower_v2,als,recall@100,target seen with context in fit data,yes,0.003184,-0.000654,0.007177
+two_tower_v2,als,recall@100,target seen with context in fit data,no,0.03137,0.023099,0.040157
+two_tower_v2,als,recall@100,distinct items in context,1,0.011687,0.006858,0.016744
+two_tower_v2,als,recall@100,distinct items in context,2-3,0.004867,-0.002184,0.012231
+two_tower_v2,als,recall@100,distinct items in context,4+,0.03879,0.023145,0.053812
+two_tower_v2,als,recall@100,visitor's events in fit data,0 (new visitor),0.012307,0.008386,0.016375
+two_tower_v2,als,recall@100,visitor's events in fit data,1-20,0.00731,-0.005513,0.01981
+two_tower_v2,als,recall@100,visitor's events in fit data,21+,0.031056,0.005142,0.056143
+two_tower_v2,als,recall@100,target's events in fit data,5-19,0.003862,-0.003868,0.012696
+two_tower_v2,als,recall@100,target's events in fit data,20-99,0.001549,-0.003242,0.006366
+two_tower_v2,als,recall@100,target's events in fit data,100+,0.04935,0.041546,0.057141

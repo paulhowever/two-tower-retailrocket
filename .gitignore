@@ -9,6 +9,10 @@
 /artifacts/reports/retailrocket/*
 !/artifacts/reports/retailrocket/*.csv
 !/artifacts/reports/retailrocket/comparison.md
+!/artifacts/reports/retailrocket_v2/
+/artifacts/reports/retailrocket_v2/*
+!/artifacts/reports/retailrocket_v2/*.csv
+!/artifacts/reports/retailrocket_v2/comparison.md
 !**/.gitkeep
 
 # Python
