@@ -43,11 +43,12 @@ def build_head(kind: str, in_dim: int, cfg) -> nn.Module:
 
 
 class QueryTower(nn.Module):
-    """Encode a session (history + context) into a normalized query embedding."""
+    """Encode a session into a query embedding, a unit vector unless ``cosine`` is off."""
 
     def __init__(self, embedding: ItemEmbedding, cfg):
         super().__init__()
         self.embedding = embedding
+        self.cosine = cfg.get("cosine", True)
         self.input_dropout = nn.Dropout(cfg.get("input_dropout", 0.0))
         self.encoder = build_encoder(cfg, embedding.output_dim)
         # with ``last_item_skip`` the head also sees the last item itself, not only its encoding
@@ -63,18 +64,21 @@ class QueryTower(nn.Module):
         if self.last_item_skip:
             last = mask.sum(dim=1).clamp(min=1) - 1
             pooled = torch.cat([pooled, x[torch.arange(len(x), device=x.device), last]], dim=-1)
-        return F.normalize(self.head(pooled), dim=-1)
+        out = self.head(pooled)
+        return F.normalize(out, dim=-1) if self.cosine else out
 
 
 class ItemTower(nn.Module):
-    """Encode a single candidate item into a normalized item embedding."""
+    """Encode one candidate item into an embedding, a unit vector unless ``cosine`` is off."""
 
     def __init__(self, embedding: ItemEmbedding, cfg):
         super().__init__()
         self.embedding = embedding
+        self.cosine = cfg.get("cosine", True)
         self.input_dropout = nn.Dropout(cfg.get("input_dropout", 0.0))
         self.head = build_head(cfg.get("head", "mlp"), embedding.output_dim, cfg)
 
     def forward(self, item_idx: torch.Tensor, cat_idx: torch.Tensor) -> torch.Tensor:
         x = self.input_dropout(self.embedding(item_idx, cat_idx))  # [B, D_in]
-        return F.normalize(self.head(x), dim=-1)
+        out = self.head(x)
+        return F.normalize(out, dim=-1) if self.cosine else out

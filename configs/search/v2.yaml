@@ -9,6 +9,7 @@ start:
   mlp_hidden: [256, 128]
   head: mlp # mlp | residual | linear
   last_item_skip: false
+  cosine: true # false = plain inner product, the length of a vector counts
   dropout: 0.1
   input_dropout: 0.0
   item_init: random # random | als

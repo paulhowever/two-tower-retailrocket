@@ -71,9 +71,25 @@ value before the cut.
 
 ## Changes to this protocol
 
-- 13:25, before any run with it: candidate G added, older sessions count less in the loss (a half-life
-  in days). The fit part covers about 107 days and the shop's offer changes; ALS and co-visitation
-  treat all days alike.
-- 13:25: C is tried before D and E. Without any training, the 100 items closest to the last context
-  item by property words hold the target in about half of the tuning sessions, most often for rare
-  targets. That is a strong hint for C.
+Times are Moscow time on 2026-12-25; each change was made before the runs it is about.
+
+- **13:21** (commit `7041b68`). Seen by then: the retrained version 1 (seed 42) was finished, its second
+  seed was running, nothing else.
+  - Candidate G added: older sessions count less in the loss (a half-life in days). The fit part covers
+    about 107 days and the shop's offer changes; ALS and co-visitation treat all days alike.
+  - C is tried before D and E. Without any training, the 100 items closest to the last context item by
+    property words hold the target in about half of the tuning sessions, most often for rare targets.
+- **13:40**. Seen by then: the runs from `v1` to `content` in the tuning table.
+  - Candidate H added: plain inner product instead of the cosine, so that the length of an item vector
+    counts. The diagnosis above asks whether the cosine limits rare items; this run answers it.
+  - Before the final choice, the best one or two configurations are trained with a second and a third
+    seed on the tuning fold, and the choice is made by the mean over seeds. These runs are in the table.
+  - The hybrid is built from the 100-item lists of both models, because the first reading saved the ALS
+    lists at that depth and the baselines are not fitted again. Its partner and weight are chosen on
+    lists of models fitted on the fit part of the tuning fold, and are fixed in the same commit as the
+    two-tower configuration.
+  - One run (`input-dropout` on top of `both+linear`) was stopped a few seconds after its start, before
+    any score, to start it from the better base `content`. It is in the table as "stopped, no score".
+  - The table names the commit that each run used. The commits of the runs `both+linear` and `content`
+    and of the first runs after them were pushed only after those runs had started; they were not
+    changed in between. From now on a commit is pushed before a run starts.

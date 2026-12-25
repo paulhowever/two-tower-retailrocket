@@ -15,6 +15,8 @@ from twotower.models.towers import ItemTower, QueryTower
 class TwoTowerModel(nn.Module):
     """Retrieval model scoring query-item pairs by temperature-scaled cosine similarity.
 
+    With ``cosine: false`` the score is the plain inner product.
+
     ``item_categories`` (category index per item index) is a buffer, so callers pass item ids only.
     """
 
@@ -33,6 +35,7 @@ class TwoTowerModel(nn.Module):
         self.item_tower = ItemTower(self.embedding, model_cfg)
         self.embedding_dim = model_cfg.embedding_dim
         self.max_len = model_cfg.max_len
+        self.cosine = model_cfg.get("cosine", True)
         self.register_buffer("item_categories", torch.from_numpy(vocab.idx2category).long())
 
     def encode_query(self, item_seq: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:

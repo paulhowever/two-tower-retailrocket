@@ -89,8 +89,13 @@ def _append(cfg, row: dict) -> None:
 
 
 def _commit() -> str:
-    command = ["git", "rev-parse", "--short", "HEAD"]
-    return subprocess.run(command, capture_output=True, text=True).stdout.strip()
+    """The commit a run uses, marked if the code or the configs differ from it."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], capture_output=True, text=True).stdout.strip()
+
+    changed = git("status", "--porcelain", "--", "src", "configs", "scripts")
+    return git("rev-parse", "--short", "HEAD") + ("-changed" if changed else "")
 
 
 def baseline_lists(cfg, splits: UnifiedSplits, protocol: EvaluationProtocol) -> dict:

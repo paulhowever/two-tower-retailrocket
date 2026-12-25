@@ -45,3 +45,12 @@ def test_missing_rows_become_pad():
     ivf = FaissIndex.build(emb, item_ids, factory="IVF32,Flat", nprobe=1)
     scores, items = ivf.search(queries, k=100)
     assert (items[scores < -1] == 0).all() and (items == 0).any()
+
+
+def test_inner_product_index_keeps_vector_lengths(tmp_path):
+    vectors = np.array([[1.0, 0.0], [3.0, 3.0]], dtype=np.float32)
+    query = np.array([[1.0, 0.0]], dtype=np.float32)
+    for normalize, first in ((True, 1), (False, 2)):
+        index = FaissIndex.build(vectors, np.array([1, 2]), normalize=normalize)
+        index.save(tmp_path / "item.index")
+        assert FaissIndex.load(tmp_path / "item.index").search(query, 1)[1].item() == first

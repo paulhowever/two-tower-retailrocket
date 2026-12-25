@@ -18,4 +18,5 @@ def build_item_index(model: TwoTowerModel, index_cfg=None) -> FaissIndex:
         factory=cfg["factory"],
         nprobe=cfg.get("nprobe"),
         ef_search=cfg.get("ef_search"),
+        normalize=model.cosine,
     )

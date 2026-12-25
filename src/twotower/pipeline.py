@@ -171,7 +171,7 @@ def tune_baselines(cfg) -> None:
 
 # settings of a two-tower run by the config they belong to; the encoder picks the model file
 MODEL_KEYS = ("embedding_dim", "category_dim", "content_dim", "head", "last_item_skip")
-MODEL_KEYS += ("mlp_hidden", "gru_hidden", "dropout", "input_dropout")
+MODEL_KEYS += ("mlp_hidden", "gru_hidden", "dropout", "input_dropout", "cosine")
 TRAINING_KEYS = ("lr", "batch_size", "epochs", "warmup_steps", "weight_decay", "both_directions")
 TRAINING_KEYS += ("early_stopping_patience", "half_life_days")
 LOSS_KEYS = ("temperature", "logq_correction", "mns_ratio", "full_catalogue")
