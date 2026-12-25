@@ -111,3 +111,9 @@ Fixed on 2026-12-25 at 15:03, before the second reading of the test period:
   is below 0.003, so the second metric decides.
 - **Hybrid:** reciprocal rank fusion with ALS, weight 0.5 for each, lists of 100 items.
 - Both stand under `final` in `configs/search/v2.yaml`.
+
+## After the second reading
+
+The test period was read at 15:17 and nothing was chosen after it. One run was added on the tuning fold to
+explain the result, not to choose anything: the chosen configuration without item content
+(`without-content`). It is a row of the tuning table like all the others.

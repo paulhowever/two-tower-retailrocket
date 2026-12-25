@@ -13,7 +13,8 @@ events and transactions of one shop from May to September 2015. A visitor's stre
 sessions at gaps longer than 30 minutes; a session keeps its last 50 events. Sizes are in
 [results.md](results.md#data), folds and task in [evaluation_protocol.md](evaluation_protocol.md).
 
-Of the item properties only the category is used. The others are hashed values and were not tried.
+Version 1 uses only the category of an item. Version 2 also uses its parent categories and its other
+properties, see below.
 
 ## Baselines
 
@@ -27,7 +28,7 @@ out short are filled up with popular items.
 - **ALS** (Hu et al., 2008, [`implicit`](https://github.com/benfred/implicit)): sessions as users.
   A held-out session is folded in from its context.
 
-## Two-tower model
+## Two-tower model, version 1
 
 - The query tower encodes the last 20 items of the context (item and category embeddings) with one
   of four encoders: mean, attention pooling, GRU, SASRec-style transformer. The item tower encodes a
@@ -40,8 +41,29 @@ out short are filled up with popular items.
 - Tuning has two stages: the encoders with fixed loss settings, then single changes to the winner.
   The best epoch of the winner is kept as the number of epochs for the refit on 90% of the sessions.
 
-This is a small search. A wider one could find a better two-tower model; what was tried is in
+This was a small search; what was tried is in
 [results.md](results.md#what-was-tried-on-the-tuning-fold).
+
+## Version 2
+
+Rules, candidates and later amendments: [v2_protocol.md](v2_protocol.md). The search is a list of named
+runs in [`configs/search/v2.yaml`](../configs/search/v2.yaml); every run is a row of the
+[tuning table](results.md#every-run-of-version-2). The building blocks:
+
+- **Pairs in both directions.** Version 1 learned only "earlier item, then later item". The session read
+  backwards gives as many pairs again, and an item that opens a session becomes a target too.
+- **Linear heads.** One linear layer per tower instead of an MLP with a narrow last layer.
+- **Item content.** Two things are added to the id and category embeddings, in both towers: the sum of
+  embeddings of the parent categories, and a linear projection of a content vector. That vector is a
+  TF-IDF over the item's hashed property words (numbers are kept together with their property, words
+  that occur in fewer than 5 or in more than a fifth of the items are dropped), reduced to 256 numbers by
+  a truncated SVD. Per item and property the last record before the cut of the fold is used. The category
+  tree has no time stamps. The property `available` is not used.
+- **Input dropout** on the item vectors that enter the two towers.
+- **Options that were tried**: softmax over the whole catalogue, a weight for recent sessions, inner
+  product instead of cosine, a start from ALS vectors, wider embeddings, other learning rates.
+- **Hybrid**: weighted reciprocal rank fusion of two lists of 100 items. It is a separate row in every
+  table and not a two-tower model.
 
 ## What was wrong in the first version
 

@@ -24,7 +24,11 @@
                       + logQ correction + Mixed Negative Sampling
 ```
 
-- **One embedding table, two MLP heads.** Items of the context and candidates share item and category
+The picture shows version 1. Version 2 replaces both MLP heads by one linear layer each and adds item
+content to the shared embedding: the parent categories and a vector made from the item's property words,
+both as known at the cut of the fold. The rest is the same.
+
+- **One embedding table, two heads.** Items of the context and candidates share item and category
   embeddings; the heads differ because a session and an item are different things.
 - **The encoder is a config** (`configs/model/*.yaml`): from an order-agnostic mean to a small
   transformer. Padding is masked in all of them.
@@ -56,5 +60,7 @@ were not measured.
 | Index + retrieval | `src/twotower/index/` |
 | Evaluation protocol | `src/twotower/eval/` |
 | Baselines | `src/twotower/baselines.py` |
+| Version 2: search on the tuning fold | `src/twotower/search.py`, `configs/search/v2.yaml` |
+| Version 2: item content, hybrid, refit, second reading | `src/twotower/data/features.py`, `version2.py` |
 | Serving | `src/twotower/serving/` |
 | Orchestration | `src/twotower/pipeline.py`, `scripts/` |

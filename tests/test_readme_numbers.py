@@ -10,11 +10,14 @@ from twotower.docs import PAGES, render
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "artifacts" / "reports" / "retailrocket"
+V2 = ROOT / "artifacts" / "reports" / "retailrocket_v2"
 LABELS = {
     "Popularity": "popularity",
     "Co-visitation": "covisitation",
     "ALS": "als",
-    "Two-tower (mean of 3 seeds)": "two_tower",
+    "Two-tower v1 (mean of 3 seeds)": "two_tower",
+    "Two-tower v2 (mean of 3 seeds)": "two_tower_v2",
+    "Hybrid: two-tower v2 + ALS": "hybrid",
 }
 
 
@@ -29,7 +32,7 @@ def _table(page: str, first_header: str) -> dict[str, dict[str, str]]:
 
 @pytest.mark.parametrize("page", ["README.md", "docs/results.md"])
 def test_model_table_equals_comparison_csv(page):
-    report = pd.read_csv(REPORTS / "comparison.csv", index_col="model")
+    report = pd.read_csv(V2 / "comparison.csv", index_col="model")
     table = _table(page, "Model")
     assert set(table) == set(LABELS)
     for label, model in LABELS.items():
@@ -45,7 +48,7 @@ def test_generated_blocks_are_up_to_date(page):
 
 def _report_values() -> list[float]:
     values = []
-    for path in REPORTS.glob("*.csv"):
+    for path in [*REPORTS.glob("*.csv"), *V2.glob("*.csv")]:
         cells = pd.read_csv(path).to_numpy().ravel()
         values += list(pd.to_numeric(pd.Series(cells), errors="coerce").dropna())
     return values
@@ -64,3 +67,10 @@ def test_measured_numbers_in_the_text_are_in_the_report(page):
         scale = 100 if percent else 1
         found = any(round(abs(v) * scale, digits) == float(number.replace(",", "")) for v in values)
         assert found, f"{number}{percent} in {page} is not in any report file"
+
+
+def test_second_reading_repeats_the_numbers_of_the_first():
+    """Baselines and version 1 are the same models on the same sessions."""
+    first = pd.read_csv(REPORTS / "comparison.csv", index_col="model")
+    second = pd.read_csv(V2 / "comparison.csv", index_col="model")
+    pd.testing.assert_frame_equal(first, second.loc[first.index, first.columns])
