@@ -1,7 +1,6 @@
 # Two-tower retrieval on RetailRocket
 
 ![python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
-![license](https://img.shields.io/badge/code-MIT-green)
 
 A visitor has opened a few items of an online shop. Which new item will they open last in this
 session? The task is to put it into a list of 100 out of the whole catalogue. Does a learned
@@ -126,7 +125,7 @@ the CSV files in `artifacts/reports/`; `tests/test_readme_numbers.py` checks tha
 
 ## Data and licence
 
-The code is under the [MIT licence](LICENSE). The dataset is
+The dataset is
 [RetailRocket on Kaggle](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset), licensed
 CC BY-NC-SA 4.0 (Kaggle dataset metadata, checked on 2026-12-25). Neither the data nor trained
 weights are in this repository, only tables of aggregate metrics.
